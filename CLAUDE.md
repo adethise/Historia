@@ -49,8 +49,11 @@ recovery (`recording/recovery.py`, `historia recover`) with a cross-process
 session lock (`storage/lock.py`), tested by killing a recorder process mid-chunk.
 Increment 9 is done: local STT (ADR 0005, `transcription/`, `historia
 transcribe`) with raw-first runs, retries, and abandoned-run reconciliation; the
-real-model test runs with `uv run pytest -m slow` (downloads Whisper tiny). Next:
-increment 10 (transcript assembly and JSONL/Markdown export), then the GUI.
+real-model test runs with `uv run pytest -m slow` (downloads Whisper tiny).
+Increment 10 is done: transcript assembly and export (`transcription/export.py`,
+written after every completed run and rebuildable with `historia export`) to
+`transcript/segments.jsonl` and `transcript/transcript.md`. Next: increment 11
+(the PySide6 GUI: Chronicle picker, Discord setup wizard, session screen).
 
 ## Starting Phase 1
 

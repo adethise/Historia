@@ -45,6 +45,7 @@ from historia.storage.journal import append_jsonl, dumps
 from historia.storage.lock import SessionLock
 from historia.storage.vault import SessionVault
 from historia.transcription.audio import decode_window, has_speech, overlapping
+from historia.transcription.export import export_transcript
 from historia.transcription.types import SpeechToText, SttOutput
 
 log = logging.getLogger(__name__)
@@ -74,6 +75,8 @@ class RunReport:
     filtered_segments: int = 0
     abandoned_runs: list[str] = field(default_factory=list)
     error: str | None = None
+    transcript_dir: str | None = None
+    export_error: str | None = None
 
 
 def _write_json(path: Any, obj: dict[str, Any], *, new: bool = False) -> None:
@@ -97,7 +100,7 @@ def transcribe_session(
     if not lock.try_acquire(timeout=lock_timeout):
         raise TranscriptionError("session is in use (recording, recovery, or another run)")
     try:
-        return _run(vault, stt, clock, window_s, overlap_s, progress)
+        return _run(vault, stt, clock, window_s, overlap_s, progress, chronicle.name)
     finally:
         lock.release()
 
@@ -109,6 +112,7 @@ def _run(
     window_s: int,
     overlap_s: int,
     progress: Progress | None,
+    chronicle_name: str = "",
 ) -> RunReport:
     def now() -> str:
         return iso_utc(clock.utc_now())
@@ -253,6 +257,13 @@ def _run(
     runs[-1].update(status="completed", ended_utc=run_meta["ended_utc"], segments=report.segments)
     manifest["current_stt_run"] = run_id
     set_state(SessionState.TRANSCRIBED, run_id=run_id)
+    try:
+        report.transcript_dir = str(
+            export_transcript(vault, clock, run_id=run_id, chronicle_name=chronicle_name)
+        )
+    except Exception as e:  # noqa: BLE001 - the run itself succeeded; export is rebuildable
+        report.export_error = f"{type(e).__name__}: {e}"
+        audit("transcript_export_failed", run_id=run_id, error=report.export_error)
     return report
 
 
@@ -392,5 +403,5 @@ def _normalize(
         "no_speech_prob": seg.no_speech_prob,
         "words": words,
         "source": sources,
-        "raw_ref": f"raw/{raw_name}#segments[{i}]",
+        "raw_ref": f"raw/{raw_name}#response.segments[{i}]",
     }

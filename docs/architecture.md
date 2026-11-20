@@ -186,9 +186,10 @@ directory.
         │   └── <run_uuid>/
         │       ├── run.json
         │       └── raw/<chunk_uuid>.json
-        ├── transcript/
-        │   ├── segments.jsonl
-        │   └── transcript.md
+        ├── transcript/              # projection of one STT run; rebuildable
+        │   ├── segments.jsonl       # schema v1: speaker, offsets, UTC, chunk spans
+        │   ├── transcript.md
+        │   └── export.json
         ├── corrections/
         │   └── corrections.jsonl
         └── derived/

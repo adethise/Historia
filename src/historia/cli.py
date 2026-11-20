@@ -142,6 +142,24 @@ def cmd_recover(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export(args: argparse.Namespace) -> int:
+    from historia.transcription.export import ExportError, export_transcript
+
+    try:
+        chronicle = Chronicle.open(Path(args.chronicle))
+        out = export_transcript(
+            chronicle.open_session_vault(args.session),
+            SystemClock(),
+            run_id=args.run,
+            chronicle_name=chronicle.name,
+        )
+    except (ChronicleError, ExportError, FileNotFoundError) as e:
+        raise SystemExit(str(e)) from e
+    say(f"Wrote {out / 'segments.jsonl'}")
+    say(f"Wrote {out / 'transcript.md'}")
+    return 0
+
+
 TRANSCRIBE_PENDING = {"captured", "interrupted", "transcription_failed", "transcribing"}
 
 
@@ -179,6 +197,10 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
             continue
         if report.status == "completed":
             say(f"   done: {report.segments} segment(s), run {report.run_id}")
+            if report.transcript_dir:
+                say(f"   transcript: {Path(report.transcript_dir) / 'transcript.md'}")
+            if report.export_error:
+                say(f"   export failed ({report.export_error}); run: historia export")
         else:
             say(f"   FAILED ({report.error}); audio is untouched, run again to retry")
             ok = False
@@ -351,6 +373,12 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
     tr.add_argument("--language", help="e.g. en, fr (default: detect)")
     tr.set_defaults(func=cmd_transcribe)
+
+    ex = sub.add_parser("export", help="rebuild a session's transcript.md and segments.jsonl")
+    ex.add_argument("--chronicle", required=True)
+    ex.add_argument("--session", required=True)
+    ex.add_argument("--run", help="STT run id (default: the session's current run)")
+    ex.set_defaults(func=cmd_export)
 
     r = sub.add_parser("record", help="record a session from the command line")
     r.add_argument("--chronicle", required=True)
