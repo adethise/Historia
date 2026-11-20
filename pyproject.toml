@@ -14,6 +14,8 @@ historia = "historia.app:main"
 
 [dependency-groups]
 dev = [
+    "av>=19.0.2",
+    "hypothesis>=6.170.17",
     "pytest>=8.3",
     "ruff>=0.8",
 ]
