@@ -58,6 +58,10 @@ activity detection skips each track's silence.
 
 - PCs without an NVIDIA GPU can record normally but must opt in to slow CPU
   transcription (or a future, consented cloud adapter).
-- Possible future speed-ups, not adopted yet: greedy decoding (~2.5× faster,
-  accuracy to be checked on real sessions), `large-v3-turbo` (not benchmarked
-  here), or batched inference once its dropped-speech behavior is understood.
+- Greedy decoding (beam 1, ~2.5× faster) is **rejected** (user decision,
+  2026-11-21). Table audio is expected to be hard (crosstalk, accents, mixed
+  languages, fantasy names), which is where beam search matters most. Beam 5
+  stays the only decoding mode; don't offer a "fast" setting.
+- Possible future speed-ups, not adopted: `large-v3-turbo` (offered as a model,
+  not benchmarked here), or batched inference once its dropped-speech behavior is
+  understood.
