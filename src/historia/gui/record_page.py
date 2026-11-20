@@ -7,7 +7,7 @@ state, never the GUI's assumptions. A green Discord connection is not shown as
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QDate, QLocale, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QComboBox,
@@ -45,6 +45,12 @@ BANNER = {
     S.INTERRUPTED: ("#8b1a1a", "INTERRUPTED — recording ended unexpectedly; saved audio is safe"),
 }
 STALE_CHUNK_S = 45  # chunks are 30 s; older than this means writing has stalled
+
+
+def default_session_title(date: QDate | None = None) -> str:
+    """Today's date in the Windows display language, e.g. "Friday, November 20, 2026"
+    or "vendredi 20 novembre 2026"."""
+    return QLocale.system().toString(date or QDate.currentDate(), QLocale.FormatType.LongFormat)
 
 
 def _hms(ns: int) -> str:
@@ -113,7 +119,8 @@ class RecordPage(QWidget):
         self.guild_combo.currentIndexChanged.connect(self._guild_selected)
         self.channel_combo = QComboBox()
         self.title_edit = QLineEdit()
-        self.title_edit.setPlaceholderText("e.g. Session 12 — The Amber Temple")
+        self.title_edit.setPlaceholderText("Session name (today's date by default)")
+        self._auto_title = ""
         form.addRow("Server", self.guild_combo)
         form.addRow("Voice channel", self.channel_combo)
         form.addRow("Session name", self.title_edit)
@@ -162,8 +169,16 @@ class RecordPage(QWidget):
 
     def set_chronicle(self, chronicle: Chronicle) -> None:
         self.chronicle = chronicle
+        self.prefill_title()
         if not self.discord.is_connected and not self.discord.connecting:
             self.connect_discord()
+
+    def prefill_title(self, *, force: bool = False) -> None:
+        """Put today's date in the session name unless the operator typed their own."""
+        current = self.title_edit.text().strip()
+        if force or not current or current == self._auto_title:
+            self._auto_title = default_session_title()
+            self.title_edit.setText(self._auto_title)
 
     def connect_discord(self) -> None:
         if not self.discord.connect_stored():
@@ -360,6 +375,8 @@ class RecordPage(QWidget):
             final = session.status()
             session.close()
             self._render(final)
+            if final.state in (S.CAPTURED, S.INTERRUPTED):
+                self.prefill_title(force=True)  # the next session gets a fresh name
         self.join_button.setEnabled(True)
         self.session_finished.emit()
 

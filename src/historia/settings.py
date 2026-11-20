@@ -28,6 +28,8 @@ class Settings:
     last_channel_id: str = ""
     stt_model: str = "auto"
     stt_language: str = ""
+    #: Where "New Chronicle" creates folders; empty means Documents\Historia Chronicles.
+    chronicles_root: str = ""
 
     def remember_chronicle(self, path: Path) -> None:
         p = str(path)

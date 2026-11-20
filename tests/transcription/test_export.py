@@ -118,7 +118,7 @@ def test_reexport_is_identical_and_older_runs_stay_exportable(tmp_path: Path) ->
 
 def test_interrupted_session_and_exclusions_are_explicit(tmp_path: Path) -> None:
     clock = FakeClock()
-    chronicle = Chronicle.create(tmp_path / "c", "Strahd", clock)
+    chronicle = Chronicle.create(tmp_path / "c", "Thousands", clock)
     s = RecordingSession(chronicle, "Night *2*", FakeControl(), clock, chunk_seconds=5)
     a = Speaker("1", "Ali_ce", 11)
     s.connected([a.member, Member("2", "Dana")])

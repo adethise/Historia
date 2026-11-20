@@ -27,7 +27,7 @@ def _window(qtbot, services) -> MainWindow:
 
 
 def _ready_to_join(qtbot, w: MainWindow, tmp_path: Path) -> None:
-    w.chronicle_page.create(tmp_path / "Strahd", "Curse of Strahd")
+    w.chronicle_page.create(tmp_path / "Thousands", "Strength of Thousands")
     rp = w.record_page
     qtbot.waitUntil(lambda: rp.channel_combo.currentData() == "c1", timeout=T)
     rp.title_edit.setText("Night 1")
@@ -77,7 +77,7 @@ def test_record_session_end_to_end(qtbot, services, tmp_path, dialogs) -> None:
     qtbot.mouseClick(rp.stop_button, Qt.MouseButton.LeftButton)
     qtbot.waitUntil(lambda: "CAPTURED" in rp.banner.text(), timeout=T)
     assert not rp.active
-    sessions = Chronicle.open(tmp_path / "Strahd").list_sessions()
+    sessions = Chronicle.open(tmp_path / "Thousands").list_sessions()
     assert [(s.title, s.state) for s in sessions] == [("Night 1", "captured")]
     w.sessions_page.refresh()
     assert w.sessions_page.table.item(0, 2).text() == "captured"
@@ -108,7 +108,7 @@ def test_closing_window_while_recording_saves_first(qtbot, services, tmp_path) -
     qtbot.wait(800)
     w.close()
     qtbot.waitUntil(lambda: not w.isVisible(), timeout=T)
-    state = Chronicle.open(tmp_path / "Strahd").list_sessions()[0].state
+    state = Chronicle.open(tmp_path / "Thousands").list_sessions()[0].state
     assert state == "captured"
 
 
@@ -179,3 +179,49 @@ def test_transcribe_from_sessions_tab(qtbot, services, tmp_path) -> None:
     assert page.table.item(0, 2).text() == "transcribed"
     assert page.table.item(0, 3).text() == "yes"
     assert services.settings.load().stt_model == "small"
+
+
+def test_new_chronicle_asks_only_for_a_name_and_creates_its_folder(
+    qtbot, services, tmp_path, dialogs
+) -> None:
+    w = _window(qtbot, services)
+    library = tmp_path / "library"
+    assert str(library) in w.chronicle_page.root_label.text()
+    dialogs["text"] = "Strength of Thousands"
+    first = w.chronicle_page.new_chronicle()
+    assert "Strength of Thousands" in dialogs["prompts"][-1]  # the example shown
+    assert first is not None and first.root == library / "Strength of Thousands"
+    assert Chronicle.open(first.root).name == "Strength of Thousands"
+    second = w.chronicle_page.new_chronicle()  # same name again: never reuse a folder
+    assert second is not None and second.root == library / "Strength of Thousands (2)"
+
+
+def test_changing_the_library_folder(qtbot, services, tmp_path, dialogs) -> None:
+    w = _window(qtbot, services)
+    dialogs["folder"] = str(tmp_path / "elsewhere")
+    w.chronicle_page.change_root()
+    assert services.settings.load().chronicles_root == str(tmp_path / "elsewhere")
+    dialogs["text"] = "Abomination: Vaults?"  # characters Windows forbids are dropped
+    c = w.chronicle_page.new_chronicle()
+    assert c is not None and c.root == tmp_path / "elsewhere" / "Abomination Vaults"
+
+
+def test_session_name_defaults_to_todays_date(qtbot, services, tmp_path) -> None:
+    from historia.gui.record_page import default_session_title
+
+    w = _window(qtbot, services)
+    w.chronicle_page.create(tmp_path / "Thousands", "Strength of Thousands")
+    rp = w.record_page
+    assert rp.title_edit.text() == default_session_title()
+    rp.title_edit.setText("The Magaambya entrance exam")
+    rp.prefill_title()  # a name the operator typed is kept
+    assert rp.title_edit.text() == "The Magaambya entrance exam"
+    qtbot.waitUntil(lambda: rp.channel_combo.currentData() == "c1", timeout=T)
+    _join_and_consent(qtbot, w)
+    qtbot.mouseClick(rp.start_button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: "● RECORDING" in rp.banner.text(), timeout=T)
+    qtbot.mouseClick(rp.stop_button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: "CAPTURED" in rp.banner.text(), timeout=T)
+    assert rp.title_edit.text() == default_session_title()  # fresh default for the next one
+    titles = [s.title for s in Chronicle.open(tmp_path / "Thousands").list_sessions()]
+    assert titles == ["The Magaambya entrance exam"]

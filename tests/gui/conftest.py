@@ -35,7 +35,7 @@ def tokens() -> TokenBox:
 
 @pytest.fixture
 def dialogs() -> dict:
-    return {"confirm": True, "notes": [], "text": None, "folder": None}
+    return {"confirm": True, "notes": [], "text": None, "folder": None, "prompts": []}
 
 
 @pytest.fixture
@@ -45,15 +45,23 @@ def services(tmp_path: Path, tokens: TokenBox, dialogs: dict) -> AppServices:
             command=[sys.executable, "-u", str(SUPPORT / "fake_sidecar.py"), "normal"]
         )
 
+    def ask_text(parent: object, title: str, label: str) -> str | None:
+        dialogs["prompts"].append(label)
+        return dialogs["text"]
+
+    store = SettingsStore(tmp_path / "settings.json")
+    prefs = store.load()
+    prefs.chronicles_root = str(tmp_path / "library")  # never the real Documents folder
+    store.save(prefs)
     return AppServices(
         discord_factory=factory,
         get_token=tokens.get,
         set_token=tokens.set,
         clear_token=tokens.clear,
-        settings=SettingsStore(tmp_path / "settings.json"),
+        settings=store,
         worker_command=lambda: [sys.executable, str(SUPPORT / "fake_worker.py")],
         confirm=lambda parent, title, text: dialogs["confirm"],
         notify=lambda parent, title, text: dialogs["notes"].append((title, text)),
-        ask_text=lambda parent, title, label: dialogs["text"],
+        ask_text=ask_text,
         ask_folder=lambda parent, title: dialogs["folder"],
     )

@@ -27,6 +27,14 @@ class ChronicleError(Exception):
     pass
 
 
+def enclosing_git_repo(path: Path) -> Path | None:
+    """The nearest folder at or above ``path`` that contains ``.git``, if any."""
+    for candidate in [path.resolve(), *path.resolve().parents]:
+        if (candidate / ".git").exists():
+            return candidate
+    return None
+
+
 @dataclass(frozen=True)
 class SessionSummary:
     id: str
@@ -57,6 +65,12 @@ class Chronicle:
             raise ChronicleError(f"{root} already holds a Chronicle")
         if root.exists() and any(root.iterdir()):
             raise ChronicleError(f"{root} is not empty; choose an empty or new folder")
+        repo = enclosing_git_repo(root)
+        if repo is not None:
+            raise ChronicleError(
+                f"{root} is inside the git repository {repo}. Recordings must never be "
+                "stored in a code repository; choose a folder outside it."
+            )
         root.mkdir(parents=True, exist_ok=True)
         (root / "sessions").mkdir()
         meta = {

@@ -59,8 +59,12 @@ this computer.
 
 A **Chronicle** is the library for one campaign: a folder holding every session's
 audio, records, and transcripts. On start, Historia asks you to create a Chronicle
-(name it after the campaign and choose where its folder goes) or to open an
-existing one. Recent Chronicles are listed for one-click opening.
+or open an existing one. Recent Chronicles are listed for one-click opening.
+
+**New Chronicle…** asks only for the campaign name (for example *Strength of
+Thousands*). Its folder is created automatically in **Documents\Historia
+Chronicles**; the start screen shows the location, and **Change…** picks another.
+If a folder with that name exists, Historia adds "(2)" rather than reuse it.
 
 Keep each Chronicle on a local disk you back up. It contains your group's voices
 and words, so treat it as private.
@@ -82,7 +86,8 @@ Only mark someone as consenting after they have said yes themselves.
 On the **Record** tab:
 
 1. Pick the **Server** and **Voice channel** (lists fill in automatically; channels
-   the bot can't join are greyed out) and type a **Session name**.
+   the bot can't join are greyed out). The **Session name** starts as today's date
+   (for example *Friday, November 20, 2026*); keep it or type your own.
 2. Press **Join channel (does not record)**. The bot joins and the roster shows
    everyone in the channel. **Nothing is recorded yet.**
 3. For each person, press **Consents** or **Exclude**. **Start recording** stays
@@ -192,11 +197,11 @@ Everything also works without the window:
 
 ```powershell
 uv run historia token set
-uv run historia chronicle "D:\Campaigns\Strahd" --name "Curse of Strahd"
+uv run historia chronicle "D:\Campaigns\Thousands" --name "Strength of Thousands"
 uv run historia discord
-uv run historia record --chronicle "D:\Campaigns\Strahd" --title "Session 12"
-uv run historia recover --chronicle "D:\Campaigns\Strahd"
-uv run historia transcribe --chronicle "D:\Campaigns\Strahd" --model large-v3
-uv run historia export --chronicle "D:\Campaigns\Strahd" --session <id>
-uv run historia verify --chronicle "D:\Campaigns\Strahd"
+uv run historia record --chronicle "D:\Campaigns\Thousands" --title "Session 12"
+uv run historia recover --chronicle "D:\Campaigns\Thousands"
+uv run historia transcribe --chronicle "D:\Campaigns\Thousands" --model large-v3
+uv run historia export --chronicle "D:\Campaigns\Thousands" --session <id>
+uv run historia verify --chronicle "D:\Campaigns\Thousands"
 ```

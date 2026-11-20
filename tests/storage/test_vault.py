@@ -11,7 +11,9 @@ from historia.storage.vault import SessionVault
 
 
 def _chronicle(tmp_path: Path) -> Chronicle:
-    return Chronicle.create(tmp_path / "Curse of Strahd", "Curse of Strahd", FakeClock())
+    return Chronicle.create(
+        tmp_path / "Strength of Thousands", "Strength of Thousands", FakeClock()
+    )
 
 
 def _commit(vault: SessionVault, pid: str, tid: str, seq: int, data: bytes) -> ChunkRecord:
@@ -40,7 +42,7 @@ def test_create_and_reopen_chronicle(tmp_path: Path) -> None:
     c = _chronicle(tmp_path)
     again = Chronicle.open(c.root)
     assert again.id == c.id
-    assert again.name == "Curse of Strahd"
+    assert again.name == "Strength of Thousands"
 
 
 def test_chronicle_refuses_non_empty_folder(tmp_path: Path) -> None:
@@ -49,6 +51,14 @@ def test_chronicle_refuses_non_empty_folder(tmp_path: Path) -> None:
     (folder / "something.txt").write_text("x")
     with pytest.raises(ChronicleError):
         Chronicle.create(folder, "X", FakeClock())
+
+
+def test_chronicle_refuses_a_folder_inside_a_git_repository(tmp_path: Path) -> None:
+    repo = tmp_path / "code"
+    (repo / ".git").mkdir(parents=True)
+    with pytest.raises(ChronicleError, match="git repository"):
+        Chronicle.create(repo / "campaigns" / "Strength of Thousands", "X", FakeClock())
+    assert not (repo / "campaigns").exists()
 
 
 def test_chronicle_refuses_second_create(tmp_path: Path) -> None:

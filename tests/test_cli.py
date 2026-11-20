@@ -15,8 +15,10 @@ FAKE = str(Path(__file__).resolve().parent / "support" / "fake_sidecar.py")
 
 
 def test_chronicle_new(tmp_path: Path) -> None:
-    assert cli.main(["chronicle", str(tmp_path / "strahd"), "--name", "Curse of Strahd"]) == 0
-    assert Chronicle.open(tmp_path / "strahd").name == "Curse of Strahd"
+    assert (
+        cli.main(["chronicle", str(tmp_path / "thousands"), "--name", "Strength of Thousands"]) == 0
+    )
+    assert Chronicle.open(tmp_path / "thousands").name == "Strength of Thousands"
 
 
 def test_record_without_token_explains(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

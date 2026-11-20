@@ -2,6 +2,7 @@
 data/
 sessions/
 recordings/
+chronicle.json
 
 # Real audio and transcripts stay out of git; synthetic test fixtures are allowed.
 *.wav
