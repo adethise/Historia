@@ -53,9 +53,9 @@ with an ADR; any adoption becomes a new phase.
 
 ### Current state (2026-11-20)
 
-Git repository with design documents, an ADR index, and an empty Python 3.12
-package skeleton. No dependencies or tests. Discord voice receive is
-unvalidated. Phase 1 has not started; see `CLAUDE.md` for how to start it.
+Phase 1 is implemented (branch `phase-1`) and waiting at its human checkpoint:
+the two-person gate test (`docs/gate-test.md`) and a first real session. See
+`CLAUDE.md` for details.
 
 ## 2. Phase overview
 
@@ -96,8 +96,12 @@ transcript, ready for a real session.
 - Post-capture STT behind a port: raw responses saved first, retryable runs,
   timestamps aligned to session offsets, speakers merged with overlap kept.
 - `segments.jsonl` and `transcript.md` exports.
-- A minimal CLI or control window with unmistakable recording state; logs
-  without tokens or speech content; simple install and an operator guide.
+- A PySide6 control window with unmistakable recording state (user request,
+  ADR 0006): Chronicle picker, Discord setup wizard with live server and channel
+  lists, consent roster, Sessions tab; plus a headless CLI. Logs without tokens or
+  speech content; simple install and an operator guide.
+- Chronicles: one folder per campaign holding its sessions (moved forward from
+  Phase 2's "grouping sessions into campaigns").
 
 **Human checkpoint.** At least two people run the scripted gate test, then a
 real session is recorded.
@@ -128,8 +132,8 @@ can hear the source behind any line and correct it without losing the original.
   author, reason, superseded value, and source span.
 - Effective-transcript view and re-export with originals still visible.
 - Campaign glossary for STT retries, without rewriting raw output.
-- Grouping sessions into campaigns; export and delete that list every affected
-  artifact before running.
+- Export and delete workflows that list every affected artifact before running
+  (Chronicles already group sessions by campaign since Phase 1).
 - Optional SQLite index, rebuildable from files.
 
 **Human checkpoint.** Reviewers correct the real Phase 1 sessions. The corrected

@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
-import logging
 import os
 import sys
 import threading
@@ -20,6 +19,7 @@ from historia.capture.sidecar import SidecarError
 from historia.core.clock import SystemClock
 from historia.core.models import ConsentState
 from historia.core.state import SessionState
+from historia.logs import setup_logging
 from historia.recording.recovery import recover_all, sessions_needing_recovery
 from historia.recording.runner import SessionRunner
 from historia.recording.session import RecordingSession, SessionError, SessionStatus
@@ -158,6 +158,25 @@ def cmd_export(args: argparse.Namespace) -> int:
     say(f"Wrote {out / 'segments.jsonl'}")
     say(f"Wrote {out / 'transcript.md'}")
     return 0
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    from historia.verify import render, verify_session
+
+    try:
+        chronicle = Chronicle.open(Path(args.chronicle))
+    except ChronicleError as e:
+        raise SystemExit(str(e)) from e
+    sessions = chronicle.list_sessions()
+    if not sessions:
+        raise SystemExit("This Chronicle has no sessions.")
+    session_id = args.session or sessions[-1].id
+    report = verify_session(chronicle.open_session_vault(session_id))
+    say(render(report))
+    if args.json:
+        Path(args.json).write_text(report.to_json(), encoding="utf-8")
+        say(f"\nWrote {args.json}")
+    return 0 if report.ok else 1
 
 
 TRANSCRIBE_PENDING = {"captured", "interrupted", "transcription_failed", "transcribing"}
@@ -380,6 +399,12 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--run", help="STT run id (default: the session's current run)")
     ex.set_defaults(func=cmd_export)
 
+    v = sub.add_parser("verify", help="evidence report for a session (gate test)")
+    v.add_argument("--chronicle", required=True)
+    v.add_argument("--session", help="session id (default: the most recent)")
+    v.add_argument("--json", help="also write the report as JSON to this file")
+    v.set_defaults(func=cmd_verify)
+
     r = sub.add_parser("record", help="record a session from the command line")
     r.add_argument("--chronicle", required=True)
     r.add_argument("--title")
@@ -391,10 +416,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    logging.basicConfig(
-        level=logging.INFO if args.verbose else logging.WARNING,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    setup_logging(verbose=args.verbose)
     if not getattr(args, "func", None):
         build_parser().print_help()
         return 0

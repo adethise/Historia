@@ -1,25 +1,80 @@
-# Historia developer/operator install.
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\install.ps1
-# Installs the pinned Python environment and the Node capture sidecar (ADR 0003).
+# Historia install for Windows.
+#
+#   powershell -ExecutionPolicy Bypass -File scripts\install.ps1 [-Shortcut] [-Model large-v3] [-Check]
+#
+#   -Shortcut   add a "Historia" shortcut to the desktop (opens the window, no console)
+#   -Model      download a Whisper model now so the first transcription does not wait
+#               (auto, large-v3 ~3 GB, medium ~1.5 GB, small ~0.5 GB, tiny ~75 MB)
+#   -Check      run the automated test suite afterwards
+#
+# Needs: uv (winget install --id astral-sh.uv -e) and Node.js LTS >= 22
+# (winget install OpenJS.NodeJS.LTS). Installs a private Python 3.12, the Python
+# dependencies, and the Discord capture sidecar. Nothing is recorded or uploaded.
+
+param(
+    [switch]$Shortcut,
+    [string]$Model = '',
+    [switch]$Check
+)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-    Write-Host 'uv not found. Install it with:  winget install --id astral-sh.uv -e' -ForegroundColor Yellow
+function Fail($message) {
+    Write-Host $message -ForegroundColor Yellow
     exit 1
 }
 
-uv python install 3.12
+if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+    Fail 'uv not found. Install it with:  winget install --id astral-sh.uv -e   (then open a new terminal)'
+}
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+    Fail 'Node.js not found. Install the LTS with:  winget install OpenJS.NodeJS.LTS   (then open a new terminal)'
+}
+$nodeMajor = [int]((node --version).TrimStart('v').Split('.')[0])
+if ($nodeMajor -lt 22) { Fail "Node.js $((node --version)) is too old; version 22 or newer is required." }
+
+Write-Host '1/3 Python 3.12 and dependencies...' -ForegroundColor Cyan
+uv python find 3.12 *> $null
+if ($LASTEXITCODE -ne 0) { uv python install 3.12 }
 uv sync
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    Write-Host 'Node.js not found. Install the LTS with:  winget install OpenJS.NodeJS.LTS' -ForegroundColor Yellow
-    exit 1
-}
-npm ci --prefix sidecar
+Write-Host '2/3 Discord capture sidecar...' -ForegroundColor Cyan
+npm ci --prefix sidecar --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host 'Ready. Tests:  uv run pytest   and   npm test --prefix sidecar' -ForegroundColor Green
+Write-Host '3/3 Checking speech-to-text hardware...' -ForegroundColor Cyan
+uv run python -c "import ctranslate2; n = ctranslate2.get_cuda_device_count(); print('NVIDIA GPU found: large-v3 will run on the GPU.' if n else 'No CUDA GPU: transcription will use the CPU (model small by default).')"
+
+if ($Model) {
+    Write-Host "Downloading Whisper model '$Model' (one time)..." -ForegroundColor Cyan
+    uv run python -c "import sys; from historia.transcription.whisper import FasterWhisperStt; s = FasterWhisperStt(model=sys.argv[1]); s._load(); print('model ready:', s.model_name, 'on', s.device)" $Model
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
+if ($Shortcut) {
+    $pythonw = Join-Path $root '.venv\Scripts\pythonw.exe'
+    $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Historia.lnk'
+    $shell = New-Object -ComObject WScript.Shell
+    $s = $shell.CreateShortcut($link)
+    $s.TargetPath = $pythonw
+    $s.Arguments = '-m historia'
+    $s.WorkingDirectory = $root
+    $s.Description = 'Historia - consent-driven TTRPG session recorder'
+    $s.Save()
+    Write-Host "Desktop shortcut created: $link" -ForegroundColor Green
+}
+
+if ($Check) {
+    uv run pytest -q
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    npm test --prefix sidecar
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
+Write-Host ''
+Write-Host 'Historia is installed.' -ForegroundColor Green
+Write-Host '  Open the window:   uv run historia'
+Write-Host '  Operator guide:    docs\operator-guide.md'

@@ -25,39 +25,27 @@ whole roadmap at once.
 
 ## Project state (2026-11-20)
 
-The repository holds design documents, an ADR index, and an empty Python 3.12
-package skeleton under `src/historia/` (`core`, `capture`, `storage`,
-`transcription`, plus deferred `skills` and `evaluation`). Phase 1 has started on
-branch `phase-1`: the plan is `docs/plans/phase-1.md` (approved). Tooling is in
-place (ADR 0002: uv + Python 3.12, pytest, ruff; run `uv run pytest`), with a
-repository token-leak test. Increments 3–6 are done without Discord: core records
-and state machine (`core/`), Chronicles and the evidence vault (`storage/`), the
-shared timeline and Ogg Opus chunker (`capture/`, ADR 0004), and the recording
-engine (`recording/session.py`) tested against a fake capture source. There are
-no runtime dependencies (PyAV/numpy are dev-only for tests). `app.py` is a
-placeholder composition root. Increment 2 (the capture spike) is done: DAVE
-per-user receive works on Windows through a Node sidecar (`sidecar/`, ADR 0003)
-with a receive tap (`sidecar/src/receive.mjs`, `npm test --prefix sidecar`). The
-Discord test setup (recorder + two emitter bots) lives in the git-ignored `.env`;
-check it with `uv run python scripts/check_discord_setup.py`. Increment 7 is
-done: the sidecar protocol (`sidecar/src/main.mjs`), the Python supervisor and
-`DiscordService` (`capture/sidecar.py`, `capture/discord.py`), the engine thread
-(`recording/runner.py`), keyring token storage, and a headless CLI (`historia
-token|chronicle|discord|record`). A live end-to-end test with the emitter bots runs
-with `uv run pytest -m live` (excluded by default). Increment 8 is done: startup
-recovery (`recording/recovery.py`, `historia recover`) with a cross-process
-session lock (`storage/lock.py`), tested by killing a recorder process mid-chunk.
-Increment 9 is done: local STT (ADR 0005, `transcription/`, `historia
-transcribe`) with raw-first runs, retries, and abandoned-run reconciliation; the
-real-model test runs with `uv run pytest -m slow` (downloads Whisper tiny).
-Increment 10 is done: transcript assembly and export (`transcription/export.py`,
-written after every completed run and rebuildable with `historia export`) to
-`transcript/segments.jsonl` and `transcript/transcript.md`. Increment 11 is
-done: the PySide6 window (`gui/`, ADR 0006; `uv run historia` with no arguments)
-with the Chronicle picker, Discord setup wizard, record screen, and Sessions tab,
-tested offscreen in `tests/gui`. Next: increment 12 (install script, log redaction,
-operator guide, scripted two-person gate test), then the human checkpoint.
+Phase 1 is implemented on branch `phase-1` (plan: `docs/plans/phase-1.md`,
+increments 1–12 done) and is waiting at its human checkpoint: the two-person gate
+test in `docs/gate-test.md`, then a first real session.
 
+- Stack: uv + Python 3.12 (ADR 0002); Node sidecar for Discord voice receive with
+  DAVE (`sidecar/`, ADR 0003); Ogg Opus pass-through, 30 s chunks, shared timeline
+  (ADR 0004); local faster-whisper STT (ADR 0005); PySide6 window, Chronicles,
+  Credential Manager token (ADR 0006).
+- Code: `core/` (records, consent, state machine), `storage/` (Chronicles, vault,
+  atomic files, session lock), `capture/` (port, timeline, Ogg muxer, sidecar
+  supervisor, `DiscordService`), `recording/` (session engine, runner thread,
+  recovery), `transcription/` (runs, Whisper adapter, export), `gui/`, `cli.py`,
+  `verify.py`, `logs.py`. `uv run historia` opens the window; subcommands are the
+  CLI.
+- Tests: `uv run pytest` (fast), `-m slow` (real Whisper tiny), `-m live` (real
+  Discord with the test bots in the git-ignored `.env`; check them with
+  `uv run python scripts/check_discord_setup.py`), `npm test --prefix sidecar`.
+- Operator docs: `docs/operator-guide.md`; install: `scripts/install.ps1`.
+- Known open items: the discord.js #11653 workaround is unit-tested only; real
+  desktop clients (vs. bots) are validated by the gate test; `large-v3` speed on a
+  multi-hour session is not yet measured.
 ## Starting Phase 1
 
 1. Write `docs/plans/phase-1.md`: the implementation plan for Phase 1 in
