@@ -52,8 +52,11 @@ transcribe`) with raw-first runs, retries, and abandoned-run reconciliation; the
 real-model test runs with `uv run pytest -m slow` (downloads Whisper tiny).
 Increment 10 is done: transcript assembly and export (`transcription/export.py`,
 written after every completed run and rebuildable with `historia export`) to
-`transcript/segments.jsonl` and `transcript/transcript.md`. Next: increment 11
-(the PySide6 GUI: Chronicle picker, Discord setup wizard, session screen).
+`transcript/segments.jsonl` and `transcript/transcript.md`. Increment 11 is
+done: the PySide6 window (`gui/`, ADR 0006; `uv run historia` with no arguments)
+with the Chronicle picker, Discord setup wizard, record screen, and Sessions tab,
+tested offscreen in `tests/gui`. Next: increment 12 (install script, log redaction,
+operator guide, scripted two-person gate test), then the human checkpoint.
 
 ## Starting Phase 1
 

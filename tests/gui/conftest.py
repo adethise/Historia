@@ -1,0 +1,59 @@
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import sys  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
+
+from historia.capture.discord import DiscordService  # noqa: E402
+from historia.gui.services import AppServices  # noqa: E402
+from historia.settings import SettingsStore  # noqa: E402
+
+SUPPORT = Path(__file__).resolve().parents[1] / "support"
+
+
+class TokenBox:
+    def __init__(self, token: str | None):
+        self.token = token
+
+    def get(self) -> str | None:
+        return self.token
+
+    def set(self, token: str) -> None:
+        self.token = token
+
+    def clear(self) -> None:
+        self.token = None
+
+
+@pytest.fixture
+def tokens() -> TokenBox:
+    return TokenBox("test-token")
+
+
+@pytest.fixture
+def dialogs() -> dict:
+    return {"confirm": True, "notes": [], "text": None, "folder": None}
+
+
+@pytest.fixture
+def services(tmp_path: Path, tokens: TokenBox, dialogs: dict) -> AppServices:
+    def factory() -> DiscordService:
+        return DiscordService(
+            command=[sys.executable, "-u", str(SUPPORT / "fake_sidecar.py"), "normal"]
+        )
+
+    return AppServices(
+        discord_factory=factory,
+        get_token=tokens.get,
+        set_token=tokens.set,
+        clear_token=tokens.clear,
+        settings=SettingsStore(tmp_path / "settings.json"),
+        worker_command=lambda: [sys.executable, str(SUPPORT / "fake_worker.py")],
+        confirm=lambda parent, title, text: dialogs["confirm"],
+        notify=lambda parent, title, text: dialogs["notes"].append((title, text)),
+        ask_text=lambda parent, title, label: dialogs["text"],
+        ask_folder=lambda parent, title: dialogs["folder"],
+    )

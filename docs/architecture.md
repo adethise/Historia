@@ -165,8 +165,7 @@ boundary ambiguity. Reconnects open new participation and track intervals.
 ## Durable on-disk layout
 
 Sessions live in a **Chronicle**: a user-chosen folder that holds one campaign's
-evidence (ADR 0006, written with the GUI increment). There is no global `data/`
-directory.
+evidence (ADR 0006). There is no global `data/` directory.
 
 ```text
 <Chronicle folder>/

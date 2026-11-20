@@ -99,6 +99,9 @@ class SessionStatus:
     can_start: bool
     participants: list[ParticipantStatus] = field(default_factory=list)
     faults: list[str] = field(default_factory=list)
+    recording_started_offset_ns: int | None = None
+    stop_reason: str | None = None
+    session_dir: str = ""
 
 
 class RecordingSession:
@@ -680,4 +683,9 @@ class RecordingSession:
             can_start=self.can_start,
             participants=participants,
             faults=list(self._faults),
+            recording_started_offset_ns=(
+                self._recording_started[0] if self._recording_started else None
+            ),
+            stop_reason=self._stop_reason.value if self._stop_reason else None,
+            session_dir=str(self.vault.root),
         )

@@ -1,0 +1,142 @@
+"""The Historia main window."""
+
+from __future__ import annotations
+
+from PySide6.QtGui import QAction, QCloseEvent
+from PySide6.QtWidgets import QMainWindow, QStackedWidget, QTabWidget
+
+from historia.gui.chronicle_page import ChroniclePage
+from historia.gui.discord_model import DiscordModel
+from historia.gui.record_page import RecordPage
+from historia.gui.services import AppServices, ui_confirm
+from historia.gui.sessions_page import SessionsPage
+from historia.gui.wizard import SetupWizard
+from historia.storage.chronicle import Chronicle
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, services: AppServices | None = None) -> None:
+        super().__init__()
+        self.services = services or AppServices()
+        self.discord = DiscordModel(self.services, self)
+        self.chronicle: Chronicle | None = None
+        self._closing = False
+        self.setWindowTitle("Historia")
+        self.resize(980, 720)
+
+        self.stack = QStackedWidget()
+        self.chronicle_page = ChroniclePage(self.services)
+        self.tabs = QTabWidget()
+        self.record_page = RecordPage(self.services, self.discord)
+        self.sessions_page = SessionsPage(self.services)
+        self.tabs.addTab(self.record_page, "Record")
+        self.tabs.addTab(self.sessions_page, "Sessions")
+        self.stack.addWidget(self.chronicle_page)
+        self.stack.addWidget(self.tabs)
+        self.setCentralWidget(self.stack)
+
+        self.chronicle_page.opened.connect(self.open_chronicle)
+        self.record_page.setup_requested.connect(self.run_setup)
+        self.record_page.session_finished.connect(self.sessions_page.refresh)
+        self.tabs.currentChanged.connect(lambda _: self.sessions_page.refresh())
+        self._build_menu()
+        self.statusBar().showMessage("Choose a Chronicle to begin.")
+
+    def _build_menu(self) -> None:
+        file_menu = self.menuBar().addMenu("&File")
+        switch = QAction("Switch Chronicle…", self)
+        switch.triggered.connect(self.switch_chronicle)
+        quit_action = QAction("Quit", self)
+        quit_action.triggered.connect(self.close)
+        file_menu.addAction(switch)
+        file_menu.addSeparator()
+        file_menu.addAction(quit_action)
+        discord_menu = self.menuBar().addMenu("&Discord")
+        setup = QAction("Discord setup…", self)
+        setup.triggered.connect(self.run_setup)
+        forget = QAction("Forget stored bot token", self)
+        forget.triggered.connect(self.forget_token)
+        discord_menu.addAction(setup)
+        discord_menu.addAction(forget)
+
+    def open_chronicle(self, chronicle: Chronicle) -> None:
+        if self.record_page.active:
+            return
+        self.chronicle = chronicle
+        self.setWindowTitle(f"Historia — {chronicle.name}")
+        self.statusBar().showMessage(f"Chronicle: {chronicle.name}   ({chronicle.root})")
+        self.stack.setCurrentWidget(self.tabs)
+        self.record_page.set_chronicle(chronicle)
+        self.sessions_page.set_chronicle(chronicle)
+        pending = self.sessions_page.needs_recovery()
+        if pending and ui_confirm(
+            self.services,
+            self,
+            "Unfinished sessions",
+            f"{len(pending)} session(s) in this Chronicle were left unfinished, probably by a "
+            "crash. Recover them now? Saved audio is verified and kept; nothing is deleted.",
+        ):
+            self.sessions_page.recover()
+
+    def switch_chronicle(self) -> None:
+        if self.record_page.active:
+            return
+        self.chronicle_page.refresh_recent()
+        self.stack.setCurrentWidget(self.chronicle_page)
+
+    def run_setup(self) -> SetupWizard:
+        wizard = SetupWizard(self.discord, self)
+        wizard.finished.connect(lambda _: self.record_page.refresh_guilds())
+        wizard.open()
+        return wizard
+
+    def forget_token(self) -> None:
+        if self.record_page.active:
+            return
+        if ui_confirm(
+            self.services,
+            self,
+            "Forget token",
+            "Remove the bot token from Windows Credential Manager?",
+        ):
+            self.services.clear_token()
+            self.discord.close()
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt API
+        if self._closing:
+            event.accept()
+            return
+        if self.record_page.active:
+            recording = (
+                self.record_page.status is not None
+                and self.record_page.status.state.value == "recording"
+            )
+            question = (
+                "A recording is in progress. Stop it, save everything, and quit?"
+                if recording
+                else "Leave the voice channel and quit?"
+            )
+            if not ui_confirm(self.services, self, "Quit Historia", question):
+                event.ignore()
+                return
+            event.ignore()
+            self.record_page.shutdown(self._finish_close)
+            return
+        if self.sessions_page.busy and not ui_confirm(
+            self.services,
+            self,
+            "Quit Historia",
+            "A transcription is running. Stop it and quit? Recordings are untouched and the "
+            "transcription can be run again later.",
+        ):
+            event.ignore()
+            return
+        self._finish_close()
+        event.accept()
+
+    def _finish_close(self) -> None:
+        self.sessions_page.stop_transcription()
+        self.discord.close()
+        if not self._closing:
+            self._closing = True
+            self.close()

@@ -1,0 +1,68 @@
+"""What the window needs from the outside world, injectable for tests."""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from historia.capture.discord import DiscordService
+from historia.core.clock import Clock, SystemClock
+from historia.secrets_store import clear_token, get_token, set_token
+from historia.settings import SettingsStore
+
+
+def default_transcribe_command() -> list[str]:
+    return [sys.executable, "-m", "historia"]
+
+
+@dataclass
+class AppServices:
+    discord_factory: Callable[[], DiscordService] = DiscordService
+    get_token: Callable[[], str | None] = get_token
+    set_token: Callable[[str], None] = set_token
+    clear_token: Callable[[], None] = clear_token
+    settings: SettingsStore = field(default_factory=SettingsStore)
+    clock: Clock = field(default_factory=SystemClock)
+    #: argv prefix for the transcription worker process (``historia`` CLI).
+    worker_command: Callable[[], list[str]] = default_transcribe_command
+    #: Modal dialogs go through these so tests can answer them.
+    confirm: Callable[[object, str, str], bool] | None = None
+    notify: Callable[[object, str, str], None] | None = None
+    ask_text: Callable[[object, str, str], str | None] | None = None
+    ask_folder: Callable[[object, str], str | None] | None = None
+
+
+def ui_confirm(services: AppServices, parent: object, title: str, text: str) -> bool:
+    if services.confirm is not None:
+        return services.confirm(parent, title, text)
+    from PySide6.QtWidgets import QMessageBox
+
+    answer = QMessageBox.question(parent, title, text)  # type: ignore[arg-type]
+    return answer == QMessageBox.StandardButton.Yes
+
+
+def ui_notify(services: AppServices, parent: object, title: str, text: str) -> None:
+    if services.notify is not None:
+        services.notify(parent, title, text)
+        return
+    from PySide6.QtWidgets import QMessageBox
+
+    QMessageBox.information(parent, title, text)  # type: ignore[arg-type]
+
+
+def ui_ask_text(services: AppServices, parent: object, title: str, label: str) -> str | None:
+    if services.ask_text is not None:
+        return services.ask_text(parent, title, label)
+    from PySide6.QtWidgets import QInputDialog
+
+    text, ok = QInputDialog.getText(parent, title, label)  # type: ignore[arg-type]
+    return text if ok else None
+
+
+def ui_ask_folder(services: AppServices, parent: object, title: str) -> str | None:
+    if services.ask_folder is not None:
+        return services.ask_folder(parent, title)
+    from PySide6.QtWidgets import QFileDialog
+
+    return QFileDialog.getExistingDirectory(parent, title) or None  # type: ignore[arg-type]

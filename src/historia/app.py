@@ -1,17 +1,22 @@
 """Composition root.
 
-``historia`` with a subcommand runs the headless CLI (``historia.cli``). The PySide6
-window (increment 11) will become the default when no subcommand is given.
+``historia`` with no arguments opens the PySide6 window; with a subcommand it runs
+the headless CLI (``historia.cli``), which the window also uses for transcription.
 """
 
 import sys
 
-from historia.cli import main as cli_main
-
 
 def main(argv: list[str] | None = None) -> int:
-    return cli_main(argv)
+    args = sys.argv[1:] if argv is None else argv
+    if not args:
+        from historia.gui.app import run_gui
+
+        return run_gui()
+    from historia.cli import main as cli_main
+
+    return cli_main(args)
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -12,6 +12,7 @@ An accepted ADR is not rewritten; a later ADR supersedes it and both are marked.
 | 0003 | [Capture stack: Node sidecar with @discordjs/voice and a receive tap](0003-capture-stack.md) | Accepted |
 | 0004 | [Archival format, chunk length, shared timeline, clocks](0004-archival-format-timeline.md) | Accepted (amended by 0003) |
 | 0005 | [Local speech-to-text with faster-whisper](0005-local-whisper-stt.md) | Accepted |
+| 0006 | [Operator surface (PySide6), Chronicles, and bot-token storage](0006-operator-surface-chronicles.md) | Accepted |
 
 ## Decisions Phase 1 must record
 
@@ -20,7 +21,7 @@ An accepted ADR is not rewritten; a later ADR supersedes it and both are marked.
 - ~~Archival audio format (source Opus vs. lossless) and chunk length.~~ (0004)
 - ~~Shared-timeline strategy for silence gaps and reconnects.~~ (0004)
 - ~~STT engine (local vs. cloud) and its consent implications.~~ (0005)
-- Operator surface (PySide6 window), Chronicle layout, and bot-token storage.
+- ~~Operator surface (PySide6 window), Chronicle layout, and bot-token storage.~~ (0006)
 
 ## Template
 

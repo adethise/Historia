@@ -1,0 +1,181 @@
+"""GUI flows against the fake sidecar, offscreen.
+
+Guards: Start being possible before every participant has a decision, the window
+claiming safety it does not have, closing the window losing a recording, and the
+setup wizard storing a token Discord rejected.
+"""
+
+import subprocess
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QPushButton
+
+from historia.gui.main_window import MainWindow
+from historia.storage.chronicle import Chronicle
+
+SUPPORT = Path(__file__).resolve().parents[1] / "support"
+T = 15_000
+
+
+def _window(qtbot, services) -> MainWindow:
+    w = MainWindow(services)
+    qtbot.addWidget(w)
+    w.show()
+    return w
+
+
+def _ready_to_join(qtbot, w: MainWindow, tmp_path: Path) -> None:
+    w.chronicle_page.create(tmp_path / "Strahd", "Curse of Strahd")
+    rp = w.record_page
+    qtbot.waitUntil(lambda: rp.channel_combo.currentData() == "c1", timeout=T)
+    rp.title_edit.setText("Night 1")
+
+
+def _button(w: MainWindow, name: str) -> QPushButton:
+    button = w.record_page.table.findChild(QPushButton, name)
+    assert button is not None, name
+    return button
+
+
+def _join_and_consent(qtbot, w: MainWindow) -> None:
+    rp = w.record_page
+    qtbot.mouseClick(rp.join_button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: rp.table.rowCount() == 2, timeout=T)
+    assert "CONNECTED" in rp.banner.text() and "NOT RECORDING" in rp.banner.text()
+    assert not rp.start_button.isEnabled()
+    qtbot.mouseClick(_button(w, "consent-1"), Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: w.record_page.table.findChild(QPushButton, "exclude-2") is not None)
+    assert not rp.start_button.isEnabled()  # Bob still undecided
+    qtbot.mouseClick(_button(w, "exclude-2"), Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(rp.start_button.isEnabled, timeout=T)
+    assert "READY" in rp.banner.text()
+
+
+def test_server_and_channel_lists_fill_from_discord(qtbot, services, tmp_path) -> None:
+    w = _window(qtbot, services)
+    _ready_to_join(qtbot, w, tmp_path)
+    rp = w.record_page
+    assert rp.guild_combo.currentText() == "Table"
+    assert rp.channel_combo.count() == 2
+    assert not rp.channel_combo.model().item(1).isEnabled()  # no permission
+    assert "connected as FakeBot" in rp.discord_label.text()
+    assert rp.join_button.isEnabled()
+
+
+def test_record_session_end_to_end(qtbot, services, tmp_path, dialogs) -> None:
+    w = _window(qtbot, services)
+    _ready_to_join(qtbot, w, tmp_path)
+    rp = w.record_page
+    _join_and_consent(qtbot, w)
+    qtbot.mouseClick(rp.start_button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: "● RECORDING" in rp.banner.text(), timeout=T)
+    assert rp.stop_button.isEnabled() and not rp.start_button.isEnabled()
+    assert not rp.title_edit.isEnabled()
+    qtbot.wait(1500)
+    qtbot.mouseClick(rp.stop_button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: "CAPTURED" in rp.banner.text(), timeout=T)
+    assert not rp.active
+    sessions = Chronicle.open(tmp_path / "Strahd").list_sessions()
+    assert [(s.title, s.state) for s in sessions] == [("Night 1", "captured")]
+    w.sessions_page.refresh()
+    assert w.sessions_page.table.item(0, 2).text() == "captured"
+
+
+def test_declining_stop_keeps_recording(qtbot, services, tmp_path, dialogs) -> None:
+    w = _window(qtbot, services)
+    _ready_to_join(qtbot, w, tmp_path)
+    rp = w.record_page
+    _join_and_consent(qtbot, w)
+    qtbot.mouseClick(rp.start_button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: "● RECORDING" in rp.banner.text(), timeout=T)
+    dialogs["confirm"] = False
+    qtbot.mouseClick(rp.stop_button, Qt.MouseButton.LeftButton)
+    qtbot.wait(300)
+    assert rp.active and "● RECORDING" in rp.banner.text()
+    dialogs["confirm"] = True
+    qtbot.mouseClick(rp.stop_button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: not rp.active, timeout=T)
+
+
+def test_closing_window_while_recording_saves_first(qtbot, services, tmp_path) -> None:
+    w = _window(qtbot, services)
+    _ready_to_join(qtbot, w, tmp_path)
+    _join_and_consent(qtbot, w)
+    qtbot.mouseClick(w.record_page.start_button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: "● RECORDING" in w.record_page.banner.text(), timeout=T)
+    qtbot.wait(800)
+    w.close()
+    qtbot.waitUntil(lambda: not w.isVisible(), timeout=T)
+    state = Chronicle.open(tmp_path / "Strahd").list_sessions()[0].state
+    assert state == "captured"
+
+
+def test_session_name_is_required(qtbot, services, tmp_path, dialogs) -> None:
+    w = _window(qtbot, services)
+    _ready_to_join(qtbot, w, tmp_path)
+    w.record_page.title_edit.setText("  ")
+    qtbot.mouseClick(w.record_page.join_button, Qt.MouseButton.LeftButton)
+    assert dialogs["notes"] and dialogs["notes"][-1][0] == "Session name needed"
+    assert not w.record_page.active
+
+
+def test_setup_wizard_checks_token_and_lists_servers(qtbot, services, tokens) -> None:
+    tokens.token = None
+    w = _window(qtbot, services)
+    wizard = w.run_setup()
+    page = wizard.token_page
+    wizard.next()
+    page.token.setText("not-a-real-token")
+    qtbot.mouseClick(page.check, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: "✘" in page.status.text(), timeout=T)
+    assert tokens.token is None and not page.isComplete()
+    page.token.setText("test-token")
+    qtbot.mouseClick(page.check, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(page.isComplete, timeout=T)
+    assert tokens.token == "test-token"
+    assert "FakeBot" in page.status.text()
+    wizard.next()
+    invite = wizard.invite_page
+    assert invite.link.text().startswith("https://discord.com/oauth2/authorize")
+    qtbot.waitUntil(lambda: invite.servers.count() == 1, timeout=T)
+    assert invite.isComplete()
+
+
+def test_unfinished_session_is_offered_recovery(qtbot, services, tmp_path, dialogs) -> None:
+    chronicle = Chronicle.create(tmp_path / "C", "C", services.clock)
+    proc = subprocess.Popen(
+        [sys.executable, str(SUPPORT / "crash_child.py"), str(chronicle.root)],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert proc.stdout is not None
+    proc.stdout.readline()
+    assert proc.stdout.readline().strip() == "ready"
+    proc.kill()
+    proc.wait(timeout=10)
+    w = _window(qtbot, services)
+    w.chronicle_page.open_path(chronicle.root)
+    qtbot.waitUntil(lambda: any(t == "Recovery" for t, _ in dialogs["notes"]), timeout=T)
+    assert chronicle.list_sessions()[0].state == "interrupted"
+    note = next(text for title, text in dialogs["notes"] if title == "Recovery")
+    assert "recording → interrupted" in note
+
+
+def test_transcribe_from_sessions_tab(qtbot, services, tmp_path) -> None:
+    from tests.transcription.test_run import _captured_session
+
+    chronicle, s, _ = _captured_session(tmp_path)
+    w = _window(qtbot, services)
+    w.chronicle_page.open_path(chronicle.root)
+    page = w.sessions_page
+    page.model_combo.setCurrentText("small")
+    assert page.transcribe_command(s.id)[-2:] == ["--model", "small"]
+    page.table.selectRow(0)
+    qtbot.mouseClick(page.transcribe_button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: not page.busy, timeout=60_000)
+    assert "fake worker: completed" in page.log.toPlainText()
+    assert page.table.item(0, 2).text() == "transcribed"
+    assert page.table.item(0, 3).text() == "yes"
+    assert services.settings.load().stt_model == "small"
