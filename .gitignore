@@ -1,0 +1,48 @@
+# Session evidence and local data never enter version control.
+data/
+sessions/
+recordings/
+
+# Real audio and transcripts stay out of git; synthetic test fixtures are allowed.
+*.wav
+*.ogg
+*.opus
+*.flac
+*.mp3
+*.m4a
+*.pcm
+!tests/fixtures/**
+
+# Secrets and local configuration.
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+
+# Python.
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Logs.
+*.log
+logs/
+
+# Editors, OS, and local agent settings.
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
+.claude/settings.local.json

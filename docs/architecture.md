@@ -1,0 +1,266 @@
+# Historia architecture
+
+## Architectural stance
+
+Run Historia as a native Windows application. Keep the core portable, but avoid a
+Windows-GUI-to-WSL-backend split during the MVP: it adds process lifecycle, path,
+permissions, packaging, and diagnostics problems before capture is proven.
+
+Use a ports-and-adapters layout. Core records know nothing about Discord, a
+specific STT engine, a GUI toolkit, or an LLM provider. External systems implement
+narrow interfaces and write through a single session repository.
+
+Python 3.12 is a pragmatic starting point for fast capture/STT experiments. A
+future PySide6 shell can stay native on Windows. These are suggested choices, not
+irreversible commitments; the capture spike must validate actual Discord voice
+receive support before dependency selection is frozen.
+
+## System context
+
+```mermaid
+flowchart LR
+    Operator[Operator / GM] -->|manual controls + consent states| UI[Windows control surface]
+    Discord[Discord voice channel] -->|per-user voice packets| Capture[Capture adapter]
+    UI --> Orchestrator[Session orchestrator]
+    Orchestrator --> Capture
+    Capture -->|incremental chunks| Vault[(Session evidence vault)]
+    Vault --> STT[STT adapter]
+    STT -->|raw responses + segments| Transcript[Transcript assembler]
+    Transcript --> Vault
+    Vault --> Review[Review and correction layer]
+    Review --> Skills[Versioned skill pipeline]
+    Skills --> History[(Campaign projections)]
+    History --> UI
+
+    classDef deferred stroke-dasharray: 5 5,opacity:0.7;
+    class Review,Skills,History deferred;
+```
+
+The dashed components are later phases. The evidence vault is useful even if every
+downstream service is unavailable.
+
+## Capture-to-transcript sequence
+
+```mermaid
+sequenceDiagram
+    actor O as Operator
+    participant U as Windows control surface
+    participant C as Consent/session service
+    participant D as Discord capture adapter
+    participant V as Evidence vault
+    participant T as STT worker
+    participant A as Transcript assembler
+
+    O->>U: Select channel and create session
+    U->>D: Connect without recording
+    D-->>C: Roster + stable Discord IDs
+    O->>C: Record consent/exclusion per participant
+    C-->>U: Ready only when roster is resolved
+    O->>U: Start recording
+    U->>V: Create manifest (recording)
+    U->>D: Start consenting participants
+    loop While recording
+        D->>V: Append per-speaker audio chunk + timing metadata
+        V-->>D: Durable write acknowledged
+        D->>V: Record join/leave/consent transitions
+    end
+    O->>U: Stop
+    U->>D: Close active tracks
+    D->>V: Flush chunks + checksums
+    U->>V: Finalize manifest (captured)
+    U->>T: Queue saved tracks
+    loop Per track/chunk
+        T->>V: Store immutable raw STT response
+        T->>A: Normalized timestamped segments
+    end
+    A->>V: Write transcript JSONL + Markdown projection
+```
+
+Stopping capture completes the irreplaceable part. STT begins only from saved files
+and may be restarted without reopening Discord.
+
+## Components and responsibilities
+
+| Component | Owns | Must not own |
+|---|---|---|
+| Session orchestrator | State transitions, readiness gates, shutdown/finalize | Audio codecs, STT prompts, GUI widgets |
+| Consent service | Per-session participant decisions and transitions | Legal conclusions or implicit consent |
+| Discord capture adapter | Voice connection, stable user mapping, packet timing | Campaign interpretation |
+| Evidence vault | Atomic writes, layout, checksums, manifests, immutable artifacts | Provider-specific logic |
+| STT adapter | Audio-to-segment conversion and raw response capture | Destructive transcript edits |
+| Transcript assembler | Time alignment, stable segment IDs, exports | Guessing canon or collapsing speakers |
+| Correction layer | Append-only overlays linked to source spans | Rewriting raw evidence |
+| Skill runner | Versioned inputs/outputs, provenance, retries | Provider-specific business logic |
+| Projection builder | Rebuildable notes and timelines | Becoming the system of record |
+
+## Session state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft
+    Draft --> Connected: connect to Discord
+    Connected --> Ready: roster consent resolved
+    Ready --> Recording: manual start
+    Recording --> Finalizing: manual stop / shutdown / disconnect
+    Finalizing --> Captured: chunks and manifest durable
+    Finalizing --> Interrupted: incomplete flush or integrity failure
+    Captured --> Transcribing: enqueue STT
+    Interrupted --> Transcribing: recover validated chunks
+    Transcribing --> Transcribed: all selected tracks complete
+    Transcribing --> TranscriptionFailed: retryable error
+    TranscriptionFailed --> Transcribing: retry
+    Transcribed --> [*]
+```
+
+Never label a session `Captured` merely because the UI received a stop click.
+Finalize only after file handles close, metadata is written, and integrity checks
+pass. An interrupted session is honest and recoverable.
+
+## Identity and clocks
+
+Each session has a generated UUID. Each participant record uses the stable Discord
+user ID plus a display-name snapshot. Track and chunk IDs are generated; filenames
+are not identities.
+
+Use two time domains:
+
+- UTC ISO-8601 timestamps for correlation and display across systems.
+- Monotonic offsets from session start for ordering, duration, and alignment.
+
+Capture arrival time, any usable packet/sequence time, clock source, and conversion
+assumptions. Audio segments should use half-open intervals `[start, end)` to avoid
+boundary ambiguity. Reconnects open new participation and track intervals.
+
+## Durable on-disk layout
+
+```text
+data/
+└── sessions/
+    └── <session_uuid>/
+        ├── manifest.json
+        ├── audit.jsonl
+        ├── audio/
+        │   └── <participant_uuid>/
+        │       ├── track.json
+        │       ├── 000001.<lossless-or-source-codec>
+        │       └── 000002.<lossless-or-source-codec>
+        ├── stt/
+        │   └── <run_uuid>/
+        │       ├── run.json
+        │       └── raw/<chunk_uuid>.json
+        ├── transcript/
+        │   ├── segments.jsonl
+        │   └── transcript.md
+        ├── corrections/
+        │   └── corrections.jsonl
+        └── derived/
+            └── <skill_name>/<skill_run_uuid>/...
+```
+
+Write a new chunk to a temporary sibling, flush it, atomically rename it, then add
+its manifest/audit entry. Use bounded chunks so a crash cannot invalidate a
+multi-hour file. Record byte length, duration, codec/container, sample format,
+channel count, checksum, capture library version, and lifecycle status.
+
+Prefer retaining the received/source codec when it is dependable and easily
+validated; otherwise use a lossless, broadly playable archival representation.
+Derived resamples for STT are disposable and reproducible.
+
+## Core records
+
+| Record | Essential fields |
+|---|---|
+| Session | ID, title, campaign ID, created/started/stopped UTC, monotonic origin, state, schema version |
+| Participant | Internal ID, Discord user ID, display-name snapshot |
+| Consent interval | Participant ID, state, effective offset, recorded by, evidence/note |
+| Participation interval | Participant ID, joined/left offsets, connection instance |
+| Audio track/chunk | IDs, participant/interval IDs, offsets, format, path, checksum, status |
+| STT run | ID, provider/model, settings, input chunk IDs/checksums, status, raw response paths |
+| Transcript segment | ID, speaker ID, text, offsets, confidence, language, source chunk/span |
+| Correction | ID, target/source span, before/after, type, reason, author, time, supersedes |
+| Skill run | Definition/schema version, provider/model/settings, input IDs, output IDs, usage/cost, status |
+| Evaluation run | Skill/run IDs, blinded labels/order, rubric, judge, scores, preference, rationale |
+
+SQLite can later index these records and support transactions, but the evidence
+files and self-describing manifests should remain portable and inspectable. Treat
+the database as an index/projection until recovery and migration behavior is proven.
+
+## Data lineage and correction model
+
+```mermaid
+flowchart TD
+    A[Audio chunk] -->|time span| T[Transcript segment]
+    T --> S[Source span]
+    S --> C[Extracted claim]
+    C --> K[Canon assessment]
+    C --> E[Event / character observation]
+    K --> N[Session and campaign notes]
+    E --> N
+    R[User correction] -.supersedes / annotates.-> T
+    R -.rebuilds.-> C
+    R -.rebuilds.-> K
+    R -.rebuilds.-> E
+    R -.rebuilds.-> N
+```
+
+Derived records store the exact input IDs and versioned definition that created
+them. A correction invalidates or supersedes affected projections; it does not
+edit audio, delete the original segment, or erase an earlier model run.
+
+## STT design
+
+Transcribe per participant track so attribution is inherited, not diarized. Submit
+bounded chunks with overlap or contextual hints if the backend needs them. Convert
+provider timestamps to session monotonic offsets, deduplicate overlap, and merge all
+speakers by start time while retaining simultaneous segments.
+
+Keep provider-independent request/result models. Persist the raw response before
+normalization. Store model/version, language, prompt vocabulary if used, decoding
+settings, timestamps, confidence/log-probability where available, and error details.
+
+Fantasy names should be corrected through the overlay. A later campaign glossary
+may improve retries, but it must not silently rewrite the source transcript.
+
+## Failure handling
+
+- **Discord disconnect:** close/flush current intervals, mark interruption, retry
+  connection only under explicit policy, and never overwrite prior chunks.
+- **Participant reconnect:** create a new connection and track interval tied to the
+  same stable participant identity.
+- **Disk full/write error:** surface a prominent recording fault, stop claiming that
+  capture is healthy, preserve completed chunks, and finalize as interrupted.
+- **Application termination:** handle normal shutdown; on restart, scan nonterminal
+  manifests, validate finalized chunks, and offer recovery.
+- **STT/provider failure:** retain queued inputs and run metadata; retry idempotently
+  into a new attempt without touching audio.
+- **Partial derived run:** mark failed, keep diagnostics, and exclude it from current
+  projections unless explicitly inspected.
+
+The UI must distinguish `connected`, `recording`, `writing`, `interrupted`, and
+`captured`; a green Discord connection icon is not evidence that files are safe.
+
+## Security and privacy
+
+- Store API/bot secrets in environment variables or the Windows credential store.
+- Default data to a user-selected local directory with restrictive permissions.
+- Provide explicit retention/export/delete workflows in a later phase; deletions
+  should enumerate exact affected source and derived artifacts before execution.
+- Avoid cloud upload unless the chosen STT/model provider requires it and the user
+  knowingly selects that provider.
+- Treat transcripts as sensitive. Do not include real session content in fixtures,
+  diagnostics, analytics, or bug reports by default.
+
+## Package shape
+
+```text
+src/historia/
+├── app.py               # composition root only
+├── core/                # provider-independent records and state rules
+├── capture/             # Discord adapter(s)
+├── storage/             # evidence repository and atomic file operations
+├── transcription/       # STT ports/adapters and transcript assembly
+├── skills/              # later: portable definitions and staged runner
+└── evaluation/          # later: blinded evaluation harness
+```
+
+The seed includes boundaries but intentionally no speculative implementation.
