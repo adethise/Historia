@@ -27,10 +27,13 @@ whole roadmap at once.
 
 The repository holds design documents, an ADR index, and an empty Python 3.12
 package skeleton under `src/historia/` (`core`, `capture`, `storage`,
-`transcription`, plus deferred `skills` and `evaluation`). There are no runtime
-dependencies, no tests, no test runner configuration, and no concrete adapters.
-`app.py` is a placeholder composition root. Discord voice receive on Windows has
-not been validated, so no capture library has been chosen.
+`transcription`, plus deferred `skills` and `evaluation`). Phase 1 has started on
+branch `phase-1`: the plan is `docs/plans/phase-1.md` (approved). Tooling is in
+place (ADR 0002: uv + Python 3.12, pytest, ruff; run `uv run pytest`), with a
+repository token-leak test. There are no runtime dependencies and no concrete
+adapters yet. `app.py` is a placeholder composition root. Discord voice receive on
+Windows has not been validated, so no capture library has been chosen (next:
+increment 2, the capture spike).
 
 ## Starting Phase 1
 
