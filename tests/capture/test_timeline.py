@@ -43,7 +43,7 @@ def test_rtp_gap_inside_burst_becomes_silence() -> None:
     log = Log()
     tl = TrackTimeline(0, log)
     tl.push(1, 1, 0, 0, VOICE)
-    tl.push(1, 2, 960 * 11, 960 * 11, VOICE)  # 200 ms DTX gap
+    tl.push(1, 2, 960 * 11, 960 * 11, VOICE)  # 200 ms gap where RTP did advance
     assert log.voice_positions(0) == [0, 960 * 11]
 
 
@@ -85,13 +85,32 @@ def test_late_packet_is_shifted_not_dropped() -> None:
     assert tl.stats["shifted_samples"] == 24_000
 
 
-def test_resync_when_rtp_disagrees_with_arrival() -> None:
+def test_pause_without_rtp_advance_is_placed_by_arrival() -> None:
+    """Measured in the capture spike: a pause advances RTP by only one frame."""
     log = Log()
     tl = TrackTimeline(0, log)
     tl.push(1, 1, 0, 0, VOICE)
-    tl.push(1, 2, 960, 960 + 3 * 48_000, VOICE)  # arrival says 3 s later
-    assert log.voice_positions(0) == [0, 960 + 3 * 48_000]
-    assert tl.stats["resyncs"] == 1
+    tl.push(1, 2, 960, 960 + 28_800, VOICE)  # 600 ms pause, RTP moved 20 ms
+    assert log.voice_positions(0) == [0, 960 + 28_800]
+    assert tl.stats["pause_resyncs"] == 1
+
+
+def test_jitter_below_late_threshold_keeps_rtp_placement() -> None:
+    log = Log()
+    tl = TrackTimeline(0, log)
+    tl.push(1, 1, 0, 0, VOICE)
+    tl.push(1, 2, 960, 960 + 1_536, VOICE)  # 32 ms late, the spike's worst jitter
+    assert log.voice_positions(0) == [0, 960]
+    assert tl.stats["pause_resyncs"] == 0
+
+
+def test_early_resync_when_arrival_far_ahead_of_rtp() -> None:
+    log = Log()
+    tl = TrackTimeline(0, log)
+    tl.push(1, 1, 0, 0, VOICE)
+    tl.push(1, 2, 960 + 3 * 48_000, 960, VOICE)  # RTP claims 3 s passed, arrival 20 ms
+    assert log.voice_positions(0) == [0, 960]
+    assert tl.stats["early_resyncs"] == 1
 
 
 def test_new_ssrc_starts_a_new_burst() -> None:

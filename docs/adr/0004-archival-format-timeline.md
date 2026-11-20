@@ -1,7 +1,8 @@
 # 0004 — Archival format, chunk length, shared timeline, and clocks
 
-- Status: Accepted (numeric constants provisional until the capture spike measures
-  real Discord traffic; revisit then)
+- Status: Accepted; resync rule amended by 0003 after the capture spike (RTP does
+  not advance across pauses: placement now switches to arrival time when a packet
+  is more than 100 ms later than RTP predicts)
 - Date: 2026-11-20
 
 ## Context

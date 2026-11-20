@@ -6,8 +6,12 @@ tracks drift apart. Rules:
 - Positions are absolute 48 kHz sample indices from the session origin.
 - A packet continuing a burst (same SSRC, small RTP step) is placed by its RTP
   timestamp relative to the previous packet; RTP is the sender's own sample clock.
-- A packet starting a new burst, or whose RTP placement disagrees with arrival time
-  by more than ``resync_samples``, is placed by arrival time.
+- A packet starting a new burst is placed by arrival time. So is one that arrives
+  more than ``late_resync_samples`` (100 ms) later than its RTP placement predicts:
+  the capture spike showed Discord senders do not advance RTP across silence (a
+  2.9 s pause advanced RTP by 20 ms), so a late arrival means a pause, not jitter
+  (measured jitter p95 ~13 ms, max ~32 ms). One that arrives more than
+  ``early_resync_samples`` (1 s) earlier than predicted is also placed by arrival.
 - Gaps are filled with 20 ms Opus silence frames (rounded to the nearest frame).
 - Real audio is never dropped for timing reasons: if a packet's slot is already
   written, it is appended at the current position and the shift is counted. Only
@@ -28,15 +32,24 @@ from historia.capture.opus import SILENCE_FRAME, SILENCE_SAMPLES, packet_samples
 EmitFn = Callable[[bytes, int, bool], None]  # (opus packet, samples, is_silence)
 
 MAX_BURST_RTP_STEP = 48_000 * 5  # an RTP step above 5 s means a new burst
-DEFAULT_RESYNC = 48_000  # 1 s disagreement between RTP and arrival forces resync
+LATE_RESYNC = 4_800  # arrival 100 ms after the RTP prediction: a pause, use arrival
+EARLY_RESYNC = 48_000  # arrival 1 s before the RTP prediction: use arrival
+SHIFT_REPORT = 480  # overlaps up to half a frame are silence-rounding, not shifts
 MAX_REORDER_BEHIND = 100  # up to 2 s of packets behind = reordered/old; further = restart
 
 
 class TrackTimeline:
-    def __init__(self, start_sample: int, emit: EmitFn, resync_samples: int = DEFAULT_RESYNC):
+    def __init__(
+        self,
+        start_sample: int,
+        emit: EmitFn,
+        late_resync_samples: int = LATE_RESYNC,
+        early_resync_samples: int = EARLY_RESYNC,
+    ):
         self.position = start_sample
         self._emit = emit
-        self._resync = resync_samples
+        self._late = late_resync_samples
+        self._early = early_resync_samples
         self._last: tuple[int, int, int, int] | None = None  # ssrc, seq, rtp, target
         self.stats: Counter[str] = Counter()
 
@@ -65,17 +78,20 @@ class TrackTimeline:
                 self.stats["seq_restarts"] += 1
             elif d_rtp <= MAX_BURST_RTP_STEP:
                 rtp_target = last_target + d_rtp
-                if abs(rtp_target - arrival_sample) <= self._resync:
+                lateness = arrival_sample - rtp_target
+                if -self._early <= lateness <= self._late:
                     target = rtp_target
+                elif lateness > self._late:
+                    self.stats["pause_resyncs"] += 1
                 else:
-                    self.stats["resyncs"] += 1
+                    self.stats["early_resyncs"] += 1
         elif self._last is not None:
             self.stats["ssrc_changes"] += 1
 
         if target > self.position:
             self._fill_silence_until(target)
         overlap = self.position - target
-        if overlap > 0:
+        if overlap > SHIFT_REPORT:
             self.stats["shifted_packets"] += 1
             self.stats["shifted_samples"] += overlap
 

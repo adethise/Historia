@@ -35,6 +35,9 @@ dist/
 .coverage
 htmlcov/
 
+# Node (capture sidecar).
+node_modules/
+
 # Logs.
 *.log
 logs/

@@ -34,10 +34,13 @@ repository token-leak test. Increments 3–6 are done without Discord: core reco
 and state machine (`core/`), Chronicles and the evidence vault (`storage/`), the
 shared timeline and Ogg Opus chunker (`capture/`, ADR 0004), and the recording
 engine (`recording/session.py`) tested against a fake capture source. There are
-no runtime dependencies (PyAV/numpy are dev-only for tests) and no Discord adapter
-yet. `app.py` is a placeholder composition root. Discord voice receive on Windows
-has not been validated, so no capture library has been chosen: increment 2 (the
-capture spike) waits on the user creating a test server and three bot apps.
+no runtime dependencies (PyAV/numpy are dev-only for tests). `app.py` is a
+placeholder composition root. Increment 2 (the capture spike) is done: DAVE
+per-user receive works on Windows through a Node sidecar (`sidecar/`, ADR 0003)
+with a receive tap (`sidecar/src/receive.mjs`, `npm test --prefix sidecar`). The
+Discord test setup (recorder + two emitter bots) lives in the git-ignored `.env`;
+check it with `uv run python scripts/check_discord_setup.py`. Next: increment 7,
+the real sidecar protocol and Python supervisor.
 
 ## Starting Phase 1
 
