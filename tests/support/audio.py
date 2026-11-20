@@ -33,6 +33,12 @@ def encode_tone(seconds: float, freq: float = 440.0, amplitude: float = 0.4) -> 
     return packets[: n // FRAME]
 
 
+def ogg_packets(path: Path) -> list[bytes]:
+    """The Opus packets inside an Ogg Opus file, in order."""
+    with av.open(str(path)) as container:
+        return [bytes(p) for p in container.demux(audio=0) if p.size]
+
+
 def decode_ogg(path: Path) -> np.ndarray:
     """Decode an Ogg Opus file to a mono float array at 48 kHz."""
     parts = []

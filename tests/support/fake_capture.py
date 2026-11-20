@@ -63,6 +63,18 @@ class Speaker:
         self.ssrc += 1000
 
 
+def play(
+    session: RecordingSession, clock: FakeClock, speaker: Speaker, packets: list[bytes]
+) -> None:
+    """``speaker`` sends ``packets`` one per 20 ms of fake time."""
+    for i, data in enumerate(packets):
+        clock.advance(ns=FRAME_NS)
+        session.handle(speaker.packet(data, session.offset_now()))
+        if i % 50 == 49:
+            session.tick()
+    session.tick()
+
+
 def run(
     session: RecordingSession,
     clock: FakeClock,

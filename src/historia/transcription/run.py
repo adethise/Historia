@@ -1,0 +1,396 @@
+"""Post-capture transcription runs.
+
+A run transcribes every track of a captured (or interrupted) session, one
+participant track at a time, so attribution is inherited, never diarized.
+
+Layout::
+
+    stt/<run_id>/run.json          provider, settings, inputs (chunk ids + checksums), status
+    stt/<run_id>/raw/<track>-wNNN.json   provider response per window, written first
+    stt/<run_id>/segments.jsonl    normalized segments on the session timeline
+
+Rules:
+
+- The session lock is held for the whole run, so a run never overlaps recording,
+  recovery, or another run.
+- Input chunks are verified against their checksums before any STT; evidence
+  that changed is never transcribed.
+- Each attempt is a new run ID; earlier runs are never modified except to mark a
+  run left ``running`` by a killed worker as ``abandoned``.
+- Long tracks are processed in windows (default 10 min). A window is extended by an
+  overlap (default 30 s); only segments starting before the window's nominal end
+  are kept, and the next window starts where the last kept segment ended. A
+  segment that runs into the decoded edge is not kept; the next window restarts at
+  its beginning. No duplicates, no words cut at a window edge.
+- Windows whose chunks are known to be pure silence are skipped (no hallucinated
+  text on silent tracks).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from historia.core.clock import Clock, iso_utc
+from historia.core.ids import new_id
+from historia.core.models import SAMPLE_RATE, samples_to_ns
+from historia.core.state import SessionState, check_transition
+from historia.storage.atomic import replace_file, write_new_file
+from historia.storage.chronicle import Chronicle
+from historia.storage.journal import append_jsonl, dumps
+from historia.storage.lock import SessionLock
+from historia.storage.vault import SessionVault
+from historia.transcription.audio import decode_window, has_speech, overlapping
+from historia.transcription.types import SpeechToText, SttOutput
+
+log = logging.getLogger(__name__)
+
+SEGMENT_NAMESPACE = uuid.UUID("6f1d1d2c-7c1e-4f4e-9d38-1f3f0d6a1b7e")
+TRANSCRIBABLE = {"captured", "interrupted", "transcribed", "transcription_failed", "transcribing"}
+#: Whisper's own hallucination heuristic: likely silence, low confidence.
+NO_SPEECH_PROB = 0.6
+LOW_LOGPROB = -1.0
+#: A segment ending this close to the decoded edge may have been cut by it.
+EDGE_SAMPLES = SAMPLE_RATE // 10
+
+Progress = Callable[[str, float], None]
+
+
+class TranscriptionError(Exception):
+    pass
+
+
+@dataclass
+class RunReport:
+    run_id: str
+    status: str
+    segments: int = 0
+    windows: int = 0
+    skipped_silent_windows: int = 0
+    filtered_segments: int = 0
+    abandoned_runs: list[str] = field(default_factory=list)
+    error: str | None = None
+
+
+def _write_json(path: Any, obj: dict[str, Any], *, new: bool = False) -> None:
+    data = (dumps(obj) + "\n").encode("utf-8")
+    (write_new_file if new else replace_file)(path, data)
+
+
+def transcribe_session(
+    chronicle: Chronicle,
+    session_id: str,
+    stt: SpeechToText,
+    clock: Clock,
+    *,
+    window_s: int = 600,
+    overlap_s: int = 30,
+    lock_timeout: float = 3.0,
+    progress: Progress | None = None,
+) -> RunReport:
+    vault = SessionVault(chronicle.sessions_dir / session_id)
+    lock = SessionLock(vault.root)
+    if not lock.try_acquire(timeout=lock_timeout):
+        raise TranscriptionError("session is in use (recording, recovery, or another run)")
+    try:
+        return _run(vault, stt, clock, window_s, overlap_s, progress)
+    finally:
+        lock.release()
+
+
+def _run(
+    vault: SessionVault,
+    stt: SpeechToText,
+    clock: Clock,
+    window_s: int,
+    overlap_s: int,
+    progress: Progress | None,
+) -> RunReport:
+    def now() -> str:
+        return iso_utc(clock.utc_now())
+
+    def audit(event: str, **fields: Any) -> None:
+        vault.audit(
+            {
+                "event": event,
+                "utc": now(),
+                "offset_ns": None,
+                "session_id": vault.id,
+                "by": "transcription",
+                **fields,
+            }
+        )
+
+    manifest = vault.read_manifest()
+    state = manifest.get("state")
+    if state not in TRANSCRIBABLE:
+        raise TranscriptionError(
+            f"session is {state}; only captured or interrupted sessions can be transcribed"
+            + (" (run recovery first)" if state in ("recording", "finalizing") else "")
+        )
+    run_id = new_id()
+    report = RunReport(run_id=run_id, status="running")
+    runs: list[dict[str, Any]] = manifest.setdefault("stt_runs", [])
+
+    def set_state(target: SessionState, **fields: Any) -> None:
+        current = SessionState(manifest["state"])
+        check_transition(current, target)
+        manifest["state"] = target.value
+        audit("state_changed", **{"from": current.value, "to": target.value}, **fields)
+        vault.write_manifest(manifest)
+
+    # A worker killed mid-run left "transcribing" + a "running" run behind.
+    if state == "transcribing":
+        for r in runs:
+            if r.get("status") == "running":
+                r["status"] = "abandoned"
+                report.abandoned_runs.append(r["id"])
+                run_json = vault.root / "stt" / r["id"] / "run.json"
+                if run_json.exists():
+                    meta = json.loads(run_json.read_text(encoding="utf-8"))
+                    meta.update(status="abandoned", ended_utc=None, abandoned_utc=now())
+                    _write_json(run_json, meta)
+        set_state(SessionState.TRANSCRIPTION_FAILED, reason="previous run abandoned")
+
+    participants = {p["id"]: p for p in manifest.get("participants", [])}
+    tracks = sorted(manifest.get("tracks", []), key=lambda t: t.get("start_sample") or 0)
+    for t in tracks:
+        t["chunks"] = vault.read_chunks(t["participant_id"], t["id"]).records
+
+    run_dir = vault.root / "stt" / run_id
+    (run_dir / "raw").mkdir(parents=True)
+    run_meta: dict[str, Any] = {
+        "id": run_id,
+        "session_id": vault.id,
+        "status": "running",
+        "started_utc": now(),
+        "ended_utc": None,
+        "stt": stt.describe(),
+        "settings": {
+            "window_s": window_s,
+            "overlap_s": overlap_s,
+            "no_speech_prob": NO_SPEECH_PROB,
+            "low_logprob": LOW_LOGPROB,
+        },
+        "inputs": [
+            {
+                "track_id": t["id"],
+                "participant_id": t["participant_id"],
+                "chunks": [
+                    {"id": c["id"], "path": c["path"], "sha256": c["sha256"]} for c in t["chunks"]
+                ],
+            }
+            for t in tracks
+        ],
+    }
+    _write_json(run_dir / "run.json", run_meta, new=True)
+    runs.append(
+        {
+            "id": run_id,
+            "status": "running",
+            "started_utc": run_meta["started_utc"],
+            "provider": run_meta["stt"].get("provider"),
+            "model": run_meta["stt"].get("model"),
+        }
+    )
+    set_state(SessionState.TRANSCRIBING, run_id=run_id)
+
+    try:
+        for t in tracks:
+            for c in t["chunks"]:
+                if not vault.verify_chunk(c):
+                    raise TranscriptionError(f"checksum mismatch: {c['path']}")
+        total = (
+            sum(max(0, (t.get("end_sample") or 0) - (t.get("start_sample") or 0)) for t in tracks)
+            or 1
+        )
+        done = 0
+        for t in tracks:
+            _transcribe_track(
+                vault,
+                stt,
+                t,
+                participants.get(t["participant_id"], {}),
+                run_id,
+                run_dir,
+                window_s,
+                overlap_s,
+                report,
+            )
+            done += max(0, (t.get("end_sample") or 0) - (t.get("start_sample") or 0))
+            if progress:
+                progress(t["id"], done / total)
+    except BaseException as e:
+        report.status = "failed"
+        report.error = f"{type(e).__name__}: {e}"
+        if isinstance(e, KeyboardInterrupt):
+            report.error = "interrupted by user"
+        run_meta.update(status="failed", ended_utc=now(), error=report.error)
+        _write_json(run_dir / "run.json", run_meta)
+        runs[-1].update(status="failed", error=report.error)
+        set_state(SessionState.TRANSCRIPTION_FAILED, run_id=run_id, error=report.error)
+        if isinstance(e, KeyboardInterrupt):
+            raise
+        log.error("transcription run %s failed: %s", run_id, type(e).__name__)
+        return report
+
+    report.status = "completed"
+    run_meta.update(
+        status="completed",
+        ended_utc=now(),
+        counts={
+            "segments": report.segments,
+            "windows": report.windows,
+            "skipped_silent_windows": report.skipped_silent_windows,
+            "filtered_segments": report.filtered_segments,
+        },
+    )
+    _write_json(run_dir / "run.json", run_meta)
+    runs[-1].update(status="completed", ended_utc=run_meta["ended_utc"], segments=report.segments)
+    manifest["current_stt_run"] = run_id
+    set_state(SessionState.TRANSCRIBED, run_id=run_id)
+    return report
+
+
+def _transcribe_track(
+    vault: SessionVault,
+    stt: SpeechToText,
+    track: dict[str, Any],
+    participant: dict[str, Any],
+    run_id: str,
+    run_dir: Any,
+    window_s: int,
+    overlap_s: int,
+    report: RunReport,
+) -> None:
+    chunks = track["chunks"]
+    if not chunks:
+        return
+    start = chunks[0]["start_sample"]
+    end = chunks[-1]["start_sample"] + chunks[-1]["sample_count"]
+    window, overlap = window_s * SAMPLE_RATE, overlap_s * SAMPLE_RATE
+    cursor, k = start, 0
+    while cursor < end:
+        nominal_end = min(end, cursor + window)
+        decode_end = min(end, nominal_end + overlap)
+        in_window = overlapping(chunks, cursor, decode_end)
+        if not has_speech(in_window):
+            report.skipped_silent_windows += 1
+            cursor, k = nominal_end, k + 1
+            continue
+        audio = decode_window(vault.root, chunks, cursor, decode_end)
+        output = stt.transcribe(audio)
+        report.windows += 1
+        raw_name = f"{track['id']}-w{k:03d}.json"
+        _write_json(
+            run_dir / "raw" / raw_name,
+            {
+                "run_id": run_id,
+                "track_id": track["id"],
+                "window": k,
+                "start_sample": cursor,
+                "end_sample": decode_end,
+                "language": output.language,
+                "language_probability": output.language_probability,
+                "response": output.raw,
+            },
+            new=True,
+        )
+        last_end = None
+        deferred: int | None = None
+        for i, seg in enumerate(output.segments):
+            s = cursor + round(seg.start_s * SAMPLE_RATE)
+            e = min(end, cursor + round(seg.end_s * SAMPLE_RATE))
+            if decode_end < end:
+                if s >= nominal_end:
+                    continue  # belongs to the next window
+                if e >= decode_end - EDGE_SAMPLES and s > cursor:
+                    # Runs into the decoded edge, so it may be cut: redo it from its
+                    # own start in the next window (later segments are redone too).
+                    deferred = s
+                    break
+            last_end = max(last_end or e, e)
+            if _filtered(seg) or not seg.text.strip():
+                report.filtered_segments += 1
+                continue
+            append_jsonl(
+                run_dir / "segments.jsonl",
+                _normalize(
+                    seg, s, e, cursor, chunks, track, participant, run_id, k, i, output, raw_name
+                ),
+            )
+            report.segments += 1
+        if deferred is not None:
+            cursor = deferred
+        elif decode_end < end:
+            cursor = max(nominal_end, last_end or nominal_end)
+        else:
+            cursor = end
+        k += 1
+
+
+def _filtered(seg: Any) -> bool:
+    return (
+        seg.no_speech_prob is not None
+        and seg.no_speech_prob > NO_SPEECH_PROB
+        and seg.avg_logprob is not None
+        and seg.avg_logprob < LOW_LOGPROB
+    )
+
+
+def _normalize(
+    seg: Any,
+    s: int,
+    e: int,
+    window_start: int,
+    chunks: list[dict[str, Any]],
+    track: dict[str, Any],
+    participant: dict[str, Any],
+    run_id: str,
+    k: int,
+    i: int,
+    output: SttOutput,
+    raw_name: str,
+) -> dict[str, Any]:
+    sources = [
+        {
+            "chunk_id": c["id"],
+            "path": c["path"],
+            "start_sample_in_chunk": max(s, c["start_sample"]) - c["start_sample"],
+            "end_sample_in_chunk": min(e, c["start_sample"] + c["sample_count"])
+            - c["start_sample"],
+        }
+        for c in overlapping(chunks, s, max(e, s + 1))
+    ]
+    words = [
+        {
+            "text": w.text,
+            "probability": w.probability,
+            "start_offset_ns": samples_to_ns(window_start + round(w.start_s * SAMPLE_RATE)),
+            "end_offset_ns": samples_to_ns(window_start + round(w.end_s * SAMPLE_RATE)),
+        }
+        for w in seg.words
+    ]
+    return {
+        "id": str(uuid.uuid5(SEGMENT_NAMESPACE, f"{run_id}:{track['id']}:{k}:{i}")),
+        "stt_run_id": run_id,
+        "participant_id": track["participant_id"],
+        "discord_user_id": participant.get("discord_user_id"),
+        "display_name": participant.get("display_name"),
+        "track_id": track["id"],
+        "start_sample": s,
+        "end_sample": e,
+        "start_offset_ns": samples_to_ns(s),
+        "end_offset_ns": samples_to_ns(e),
+        "text": seg.text.strip(),
+        "language": output.language,
+        "avg_logprob": seg.avg_logprob,
+        "no_speech_prob": seg.no_speech_prob,
+        "words": words,
+        "source": sources,
+        "raw_ref": f"raw/{raw_name}#segments[{i}]",
+    }

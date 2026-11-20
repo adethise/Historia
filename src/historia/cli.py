@@ -142,6 +142,49 @@ def cmd_recover(args: argparse.Namespace) -> int:
     return 0
 
 
+TRANSCRIBE_PENDING = {"captured", "interrupted", "transcription_failed", "transcribing"}
+
+
+def cmd_transcribe(args: argparse.Namespace) -> int:
+    from historia.transcription.run import TranscriptionError, transcribe_session
+    from historia.transcription.whisper import FasterWhisperStt
+
+    try:
+        chronicle = Chronicle.open(Path(args.chronicle))
+    except ChronicleError as e:
+        raise SystemExit(str(e)) from e
+    if args.session:
+        targets = [args.session]
+    else:
+        targets = [s.id for s in chronicle.list_sessions() if s.state in TRANSCRIBE_PENDING]
+        if not targets:
+            say("No sessions waiting for transcription.")
+            return 0
+    stt = FasterWhisperStt(model=args.model, device=args.device, language=args.language)
+    say(f"Speech-to-text: faster-whisper {stt.model_name} on {stt.device} (local; no upload).")
+    ok = True
+    for sid in targets:
+        say(f"Transcribing {sid} ...")
+        try:
+            report = transcribe_session(
+                chronicle,
+                sid,
+                stt,
+                SystemClock(),
+                progress=lambda _t, f: say(f"   {f:.0%} of audio processed"),
+            )
+        except TranscriptionError as e:
+            say(f"   skipped: {e}")
+            ok = False
+            continue
+        if report.status == "completed":
+            say(f"   done: {report.segments} segment(s), run {report.run_id}")
+        else:
+            say(f"   FAILED ({report.error}); audio is untouched, run again to retry")
+            ok = False
+    return 0 if ok else 1
+
+
 def cmd_record(args: argparse.Namespace) -> int:
     try:
         chronicle = Chronicle.open(Path(args.chronicle))
@@ -300,6 +343,14 @@ def build_parser() -> argparse.ArgumentParser:
     rc = sub.add_parser("recover", help="finalize sessions a crash left unfinished")
     rc.add_argument("--chronicle", required=True)
     rc.set_defaults(func=cmd_recover)
+
+    tr = sub.add_parser("transcribe", help="transcribe captured sessions locally (Whisper)")
+    tr.add_argument("--chronicle", required=True)
+    tr.add_argument("--session", help="session id (default: every session waiting)")
+    tr.add_argument("--model", default="auto", help="auto, tiny, small, medium, large-v3, ...")
+    tr.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
+    tr.add_argument("--language", help="e.g. en, fr (default: detect)")
+    tr.set_defaults(func=cmd_transcribe)
 
     r = sub.add_parser("record", help="record a session from the command line")
     r.add_argument("--chronicle", required=True)

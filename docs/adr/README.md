@@ -11,6 +11,7 @@ An accepted ADR is not rewritten; a later ADR supersedes it and both are marked.
 | 0002 | [Tooling: uv, pytest, ruff](0002-tooling.md) | Accepted |
 | 0003 | [Capture stack: Node sidecar with @discordjs/voice and a receive tap](0003-capture-stack.md) | Accepted |
 | 0004 | [Archival format, chunk length, shared timeline, clocks](0004-archival-format-timeline.md) | Accepted (amended by 0003) |
+| 0005 | [Local speech-to-text with faster-whisper](0005-local-whisper-stt.md) | Accepted |
 
 ## Decisions Phase 1 must record
 
@@ -18,7 +19,7 @@ An accepted ADR is not rewritten; a later ADR supersedes it and both are marked.
 - ~~Discord capture library and runtime (including DAVE receive support).~~ (0003)
 - ~~Archival audio format (source Opus vs. lossless) and chunk length.~~ (0004)
 - ~~Shared-timeline strategy for silence gaps and reconnects.~~ (0004)
-- STT engine (local vs. cloud) and its consent implications.
+- ~~STT engine (local vs. cloud) and its consent implications.~~ (0005)
 - Operator surface (PySide6 window), Chronicle layout, and bot-token storage.
 
 ## Template

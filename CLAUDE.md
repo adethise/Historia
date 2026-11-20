@@ -47,7 +47,10 @@ token|chronicle|discord|record`). A live end-to-end test with the emitter bots r
 with `uv run pytest -m live` (excluded by default). Increment 8 is done: startup
 recovery (`recording/recovery.py`, `historia recover`) with a cross-process
 session lock (`storage/lock.py`), tested by killing a recorder process mid-chunk.
-Next: increment 9 (STT with faster-whisper), then transcript export and the GUI.
+Increment 9 is done: local STT (ADR 0005, `transcription/`, `historia
+transcribe`) with raw-first runs, retries, and abandoned-run reconciliation; the
+real-model test runs with `uv run pytest -m slow` (downloads Whisper tiny). Next:
+increment 10 (transcript assembly and JSONL/Markdown export), then the GUI.
 
 ## Starting Phase 1
 
