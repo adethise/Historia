@@ -30,7 +30,17 @@ An NVIDIA GPU makes transcription much faster but is optional.
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Shortcut -Model large-v3
    ```
-3. Start Historia from the desktop icon, or with `uv run historia`.
+3. Start Historia by double-clicking **`Historia.cmd`** in the Historia folder
+   (Explorer). On the very first run it installs everything itself, so steps 2 and
+   3 can be just this double-click. After that, every launch updates the
+   dependencies if needed and opens the window without a console. For a desktop
+   or taskbar icon, right-click `Historia.cmd` → *Show more options* → *Send to* →
+   *Desktop (create shortcut)*, or use the `-Shortcut` installer option. From a
+   terminal, `uv run historia` also works.
+
+   If something goes wrong at startup, the launcher window stays open with the
+   error. Once the window is running, unexpected errors appear in a dialog and in
+   the log. A recording keeps running either way.
 
 ## 2. Connect Discord (once per group)
 

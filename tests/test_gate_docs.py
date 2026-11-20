@@ -23,6 +23,18 @@ def test_documented_cli_commands_exist() -> None:
         assert cited <= choices, f"{name} cites unknown commands: {cited - choices}"
 
 
+def test_launcher_is_a_valid_windows_batch_file() -> None:
+    launcher = DOCS.parent / "Historia.cmd"
+    raw = launcher.read_bytes()
+    assert raw.isascii()  # cmd.exe reads the OEM code page, not UTF-8
+    assert b"\n" not in raw.replace(b"\r\n", b"")  # CRLF only: LF breaks goto labels
+    text = raw.decode("ascii")
+    for label in re.findall(r"goto (\w+)", text):
+        assert f"\r\n:{label}\r\n" in text, f"missing label :{label}"
+    assert "pythonw.exe" in text and "-m historia" in text
+    assert "scripts\\install.ps1" in text and (DOCS.parent / "scripts" / "install.ps1").is_file()
+
+
 def test_gate_test_cites_real_verify_checks() -> None:
     text = (DOCS / "gate-test.md").read_text(encoding="utf-8")
     source = (Path(cli.__file__).parent / "verify.py").read_text(encoding="utf-8")

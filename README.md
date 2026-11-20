@@ -18,9 +18,12 @@ capture—comes after the capture and transcription path is dependable.
 ```powershell
 winget install --id astral-sh.uv -e
 winget install OpenJS.NodeJS.LTS
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Shortcut
-uv run historia
 ```
+
+Then double-click **`Historia.cmd`** in Explorer: the first run installs
+everything, and later runs open the window directly. (Equivalent from a terminal:
+`powershell -ExecutionPolicy Bypass -File scripts\install.ps1`, then
+`uv run historia`.)
 
 Then follow `docs/operator-guide.md`. Before the first real session, run the
 two-person test in `docs/gate-test.md`.
