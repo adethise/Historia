@@ -30,10 +30,14 @@ package skeleton under `src/historia/` (`core`, `capture`, `storage`,
 `transcription`, plus deferred `skills` and `evaluation`). Phase 1 has started on
 branch `phase-1`: the plan is `docs/plans/phase-1.md` (approved). Tooling is in
 place (ADR 0002: uv + Python 3.12, pytest, ruff; run `uv run pytest`), with a
-repository token-leak test. There are no runtime dependencies and no concrete
-adapters yet. `app.py` is a placeholder composition root. Discord voice receive on
-Windows has not been validated, so no capture library has been chosen (next:
-increment 2, the capture spike).
+repository token-leak test. Increments 3–6 are done without Discord: core records
+and state machine (`core/`), Chronicles and the evidence vault (`storage/`), the
+shared timeline and Ogg Opus chunker (`capture/`, ADR 0004), and the recording
+engine (`recording/session.py`) tested against a fake capture source. There are
+no runtime dependencies (PyAV/numpy are dev-only for tests) and no Discord adapter
+yet. `app.py` is a placeholder composition root. Discord voice receive on Windows
+has not been validated, so no capture library has been chosen: increment 2 (the
+capture spike) waits on the user creating a test server and three bot apps.
 
 ## Starting Phase 1
 

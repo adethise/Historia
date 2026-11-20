@@ -9,13 +9,14 @@ An accepted ADR is not rewritten; a later ADR supersedes it and both are marked.
 |---|---|---|
 | 0001 | [Roadmap phases end at human checkpoints](0001-roadmap-phases.md) | Accepted |
 | 0002 | [Tooling: uv, pytest, ruff](0002-tooling.md) | Accepted |
+| 0004 | [Archival format, chunk length, shared timeline, clocks](0004-archival-format-timeline.md) | Accepted (constants provisional) |
 
 ## Decisions Phase 1 must record
 
 - ~~Tooling: environment manager, test runner, linter.~~ (0002)
 - Discord capture library and runtime (including DAVE receive support).
-- Archival audio format (source Opus vs. lossless) and chunk length.
-- Shared-timeline strategy for silence gaps and reconnects.
+- ~~Archival audio format (source Opus vs. lossless) and chunk length.~~ (0004)
+- ~~Shared-timeline strategy for silence gaps and reconnects.~~ (0004)
 - STT engine (local vs. cloud) and its consent implications.
 - Operator surface (PySide6 window), Chronicle layout, and bot-token storage.
 

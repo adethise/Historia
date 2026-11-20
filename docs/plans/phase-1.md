@@ -96,8 +96,9 @@ and must never be what keeps source audio alive.
    - Model and device are configurable; the default is chosen from GPU
      availability.
 6. **Bot disconnect handling.** If the bot disconnects mid-session, the session
-   finalizes (to Captured, or to Interrupted if the flush failed) with
-   `stop_reason=bot_disconnect`. The operator can then start a linked new
+   finalizes as Interrupted with `stop_reason=bot_disconnect` (amended during
+   increment 6 to match vision.md acceptance scenario 5: any unexpected end is
+   Interrupted, even when every chunk is intact). The operator can then start a linked new
    session (`continues_session_id`). The state machine in `architecture.md`
    stays unchanged.
 

@@ -100,6 +100,9 @@ stateDiagram-v2
     [*] --> Draft
     Draft --> Connected: connect to Discord
     Connected --> Ready: roster consent resolved
+    Ready --> Connected: new unresolved participant joins
+    Connected --> Draft: disconnect before recording
+    Ready --> Draft: disconnect before recording
     Ready --> Recording: manual start
     Recording --> Finalizing: manual stop / shutdown / disconnect
     Finalizing --> Captured: chunks and manifest durable
@@ -115,6 +118,12 @@ stateDiagram-v2
 Never label a session `Captured` merely because the UI received a stop click.
 Finalize only after file handles close, metadata is written, and integrity checks
 pass. An interrupted session is honest and recoverable.
+
+Only an expected stop (operator stop or application shutdown) can end `Captured`.
+An unexpected end (bot disconnect, capture-process crash, write fault) always ends
+`Interrupted`, with `stop_reason` recorded, even when every completed chunk is
+intact (vision.md acceptance scenario 5). The operator can start a new session that
+records `continues_session_id`.
 
 ## Identity and clocks
 
@@ -133,17 +142,24 @@ boundary ambiguity. Reconnects open new participation and track intervals.
 
 ## Durable on-disk layout
 
+Sessions live in a **Chronicle**: a user-chosen folder that holds one campaign's
+evidence (ADR 0006, written with the GUI increment). There is no global `data/`
+directory.
+
 ```text
-data/
+<Chronicle folder>/
+├── chronicle.json                   # id, name, created, schema_version
 └── sessions/
     └── <session_uuid>/
-        ├── manifest.json
-        ├── audit.jsonl
+        ├── manifest.json            # snapshot, atomically replaced
+        ├── audit.jsonl              # append-only, source of truth
         ├── audio/
         │   └── <participant_uuid>/
-        │       ├── track.json
-        │       ├── 000001.<lossless-or-source-codec>
-        │       └── 000002.<lossless-or-source-codec>
+        │       └── <track_uuid>/    # one per recording stretch (join x consent)
+        │           ├── track.json
+        │           ├── chunks.jsonl # append-only chunk index, source of truth
+        │           ├── 000001.ogg   # Ogg Opus pass-through, 30 s (ADR 0004)
+        │           └── 000002.ogg
         ├── stt/
         │   └── <run_uuid>/
         │       ├── run.json
@@ -256,8 +272,9 @@ The UI must distinguish `connected`, `recording`, `writing`, `interrupted`, and
 src/historia/
 ├── app.py               # composition root only
 ├── core/                # provider-independent records and state rules
-├── capture/             # Discord adapter(s)
-├── storage/             # evidence repository and atomic file operations
+├── capture/             # capture port, timeline, Ogg Opus chunker; Discord adapter(s)
+├── recording/           # session orchestrator: consent gates, tracks, finalization
+├── storage/             # Chronicles, evidence vault, atomic file operations
 ├── transcription/       # STT ports/adapters and transcript assembly
 ├── skills/              # later: portable definitions and staged runner
 └── evaluation/          # later: blinded evaluation harness
