@@ -26,6 +26,14 @@ def test_record_without_token_explains(tmp_path: Path, monkeypatch: pytest.Monke
         cli.main(["record", "--chronicle", str(tmp_path / "c"), "--title", "S"])
 
 
+def test_recover_command_reports_nothing_to_do(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["chronicle", str(tmp_path / "c"), "--name", "C"])
+    assert cli.main(["recover", "--chronicle", str(tmp_path / "c")]) == 0
+    assert "No sessions need recovery." in capsys.readouterr().out
+
+
 def _scripted(answers: list[object]) -> Iterator[str]:
     for a in answers:
         if isinstance(a, float):

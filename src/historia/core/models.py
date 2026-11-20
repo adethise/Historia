@@ -44,6 +44,7 @@ class StopReason(StrEnum):
     BOT_DISCONNECT = "bot_disconnect"
     CAPTURE_CRASH = "capture_crash"
     WRITE_FAULT = "write_fault"
+    APP_CRASH = "app_crash"  # set by startup recovery for a session left mid-capture
 
     @property
     def expected(self) -> bool:
@@ -57,6 +58,7 @@ class TrackCloseReason(StrEnum):
     CONSENT_WITHDRAWN = "consent_withdrawn"
     SESSION_STOPPED = "session_stopped"
     WRITE_FAULT = "write_fault"
+    RECOVERED = "recovered"  # the process died with the track open
 
 
 class ChunkStatus(StrEnum):
@@ -116,6 +118,8 @@ class ChunkRecord(Record):
     channels: int = 2
     status: ChunkStatus = ChunkStatus.COMMITTED
     committed_utc: str = ""
+    #: True when recovery inferred the start from the previous chunk's end.
+    start_inferred: bool = False
 
 
 @dataclass

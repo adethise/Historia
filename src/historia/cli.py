@@ -20,6 +20,7 @@ from historia.capture.sidecar import SidecarError
 from historia.core.clock import SystemClock
 from historia.core.models import ConsentState
 from historia.core.state import SessionState
+from historia.recording.recovery import recover_all, sessions_needing_recovery
 from historia.recording.runner import SessionRunner
 from historia.recording.session import RecordingSession, SessionError, SessionStatus
 from historia.secrets_store import clear_token, get_token, set_token
@@ -116,11 +117,42 @@ def _roster_lines(status: SessionStatus) -> list[str]:
     return lines
 
 
+def cmd_recover(args: argparse.Namespace) -> int:
+    try:
+        chronicle = Chronicle.open(Path(args.chronicle))
+    except ChronicleError as e:
+        raise SystemExit(str(e)) from e
+    reports = recover_all(chronicle, SystemClock())
+    if not reports:
+        say("No sessions need recovery.")
+        return 0
+    for r in reports:
+        say(f"{r.title or r.session_id}: {r.previous_state} -> {r.new_state or r.previous_state}")
+        if r.skipped:
+            say(f"   skipped: {r.skipped}")
+            continue
+        say(
+            f"   verified {r.verified} chunk(s); salvaged {len(r.salvaged)} "
+            f"({r.recovered_samples / 48_000:.1f} s); adopted {len(r.adopted)}"
+        )
+        for path in r.failed:
+            say(f"   CHECKSUM MISMATCH: {path}")
+        for path in r.unsalvageable:
+            say(f"   no complete audio page in {path} (kept as-is)")
+    return 0
+
+
 def cmd_record(args: argparse.Namespace) -> int:
     try:
         chronicle = Chronicle.open(Path(args.chronicle))
     except ChronicleError as e:
         raise SystemExit(str(e)) from e
+    pending = sessions_needing_recovery(chronicle)
+    if pending:
+        say(
+            f"Note: {len(pending)} earlier session(s) were left unfinished by a crash. "
+            f'Run:  historia recover --chronicle "{chronicle.root}"'
+        )
     svc = _connect()
     try:
         guilds = svc.list_guilds()
@@ -264,6 +296,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     d = sub.add_parser("discord", help="log in and list servers and voice channels")
     d.set_defaults(func=cmd_discord)
+
+    rc = sub.add_parser("recover", help="finalize sessions a crash left unfinished")
+    rc.add_argument("--chronicle", required=True)
+    rc.set_defaults(func=cmd_recover)
 
     r = sub.add_parser("record", help="record a session from the command line")
     r.add_argument("--chronicle", required=True)

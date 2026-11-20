@@ -55,6 +55,7 @@ from historia.core.models import (
 from historia.core.state import CAPTURE_TERMINAL, SessionState, check_transition
 from historia.recording.sink import VaultTrackSink
 from historia.storage.chronicle import Chronicle
+from historia.storage.lock import SessionLock
 
 log = logging.getLogger(__name__)
 
@@ -147,6 +148,9 @@ class RecordingSession:
         self._faults: list[str] = []
 
         self.vault = chronicle.create_session_vault(self.id)
+        # Held until capture is final; tells recovery this session is live.
+        self._lock = SessionLock(self.vault.root)
+        self._lock.acquire()
         self._audit("session_created", title=title, continues_session_id=continues_session_id)
         self._write_manifest()
 
@@ -418,7 +422,14 @@ class RecordingSession:
                 failed_chunks=len(failed),
             ),
         )
+        self._lock.release()
         return self.state
+
+    def close(self) -> None:
+        """Release the session lock. A session still recording is finalized first."""
+        if self.state is SessionState.RECORDING:
+            self.stop(StopReason.SHUTDOWN)
+        self._lock.release()
 
     def _try(self, label: str, fn: Callable[[], object]) -> bool:
         try:

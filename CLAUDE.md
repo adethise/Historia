@@ -44,8 +44,10 @@ done: the sidecar protocol (`sidecar/src/main.mjs`), the Python supervisor and
 `DiscordService` (`capture/sidecar.py`, `capture/discord.py`), the engine thread
 (`recording/runner.py`), keyring token storage, and a headless CLI (`historia
 token|chronicle|discord|record`). A live end-to-end test with the emitter bots runs
-with `uv run pytest -m live` (excluded by default). Next: increment 8 (startup
-recovery), then STT, transcript export, and the GUI.
+with `uv run pytest -m live` (excluded by default). Increment 8 is done: startup
+recovery (`recording/recovery.py`, `historia recover`) with a cross-process
+session lock (`storage/lock.py`), tested by killing a recorder process mid-chunk.
+Next: increment 9 (STT with faster-whisper), then transcript export and the GUI.
 
 ## Starting Phase 1
 

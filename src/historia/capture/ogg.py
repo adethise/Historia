@@ -121,3 +121,59 @@ class OggOpusStream:
         if self._pending or eos:
             out.append(self._render(HEADER_EOS if eos else 0))
         return b"".join(out)
+
+
+# -- reading (recovery) ---------------------------------------------------------------
+
+
+class OggPage:
+    __slots__ = ("end", "granule", "header_type", "offset", "serial")
+
+    def __init__(self, offset: int, end: int, header_type: int, granule: int, serial: int):
+        self.offset = offset
+        self.end = end
+        self.header_type = header_type
+        self.granule = granule
+        self.serial = serial
+
+
+def read_pages(data: bytes) -> list[OggPage]:
+    """Parse consecutive valid pages from the start of ``data``.
+
+    Stops at the first page that is truncated, malformed, or fails its CRC, which is
+    exactly where a crash interrupted the writer.
+    """
+    pages: list[OggPage] = []
+    pos = 0
+    while pos + 27 <= len(data):
+        if data[pos : pos + 4] != b"OggS" or data[pos + 4] != 0:
+            break
+        header_type = data[pos + 5]
+        granule, serial, _seq, crc = struct.unpack_from("<qIII", data, pos + 6)
+        nseg = data[pos + 26]
+        seg_end = pos + 27 + nseg
+        if seg_end > len(data):
+            break
+        end = seg_end + sum(data[pos + 27 : seg_end])
+        if end > len(data):
+            break
+        page = bytearray(data[pos:end])
+        page[22:26] = b"\0\0\0\0"
+        if ogg_crc(bytes(page)) != crc:
+            break
+        pages.append(OggPage(pos, end, header_type, granule, serial))
+        pos = end
+    return pages
+
+
+def salvage_opus(data: bytes) -> tuple[bytes, int] | None:
+    """Return ``(complete_pages, sample_count)`` for an interrupted Ogg Opus file.
+
+    Needs the two header pages and at least one audio page; returns None otherwise.
+    With pre-skip 0 (ADR 0004) the last page's granule is the decodable length.
+    """
+    pages = read_pages(data)
+    if len(pages) < 3 or not data.startswith(b"OggS") or b"OpusHead" not in data[: pages[0].end]:
+        return None
+    last = pages[-1]
+    return data[: last.end], last.granule

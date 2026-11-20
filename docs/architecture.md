@@ -268,7 +268,16 @@ may improve retries, but it must not silently rewrite the source transcript.
 - **Disk full/write error:** surface a prominent recording fault, stop claiming that
   capture is healthy, preserve completed chunks, and finalize as interrupted.
 - **Application termination:** handle normal shutdown; on restart, scan nonterminal
-  manifests, validate finalized chunks, and offer recovery.
+  manifests, validate finalized chunks, and offer recovery
+  (`recording/recovery.py`, `historia recover`).
+  - Indexed chunks are verified.
+  - Committed but unindexed chunks are adopted.
+  - Each `.partial` is salvaged up to its last complete Ogg page into its final
+    name; the partial is kept.
+  - The session ends `interrupted` with `stop_reason = app_crash`.
+  - A live recorder holds `<session>/.lock` (an OS file lock), so recovery never
+    touches a session that is still recording. Recovery waits up to 3 s for a dead
+    process's lock, because Windows releases it asynchronously.
 - **STT/provider failure:** retain queued inputs and run metadata; retry idempotently
   into a new attempt without touching audio.
 - **Partial derived run:** mark failed, keep diagnostics, and exclude it from current
