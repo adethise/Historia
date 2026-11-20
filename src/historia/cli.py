@@ -1,0 +1,294 @@
+"""Headless command line: token setup, Chronicles, Discord checks, and recording.
+
+The GUI (increment 11) drives the same engine; this CLI proves recording does not
+depend on it and serves scripted tests.
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import logging
+import os
+import sys
+import threading
+from pathlib import Path
+
+from historia.capture.discord import DiscordService, default_sidecar_command
+from historia.capture.sidecar import SidecarError
+from historia.core.clock import SystemClock
+from historia.core.models import ConsentState
+from historia.core.state import SessionState
+from historia.recording.runner import SessionRunner
+from historia.recording.session import RecordingSession, SessionError, SessionStatus
+from historia.secrets_store import clear_token, get_token, set_token
+from historia.storage.chronicle import Chronicle, ChronicleError
+
+#: Development/testing override: a JSON list used instead of ``node sidecar/src/main.mjs``.
+SIDECAR_ENV = "HISTORIA_SIDECAR_COMMAND"
+
+_print_lock = threading.Lock()
+
+
+def say(*parts: object) -> None:
+    with _print_lock:
+        print(*parts, flush=True)
+
+
+def sidecar_command() -> list[str]:
+    override = os.environ.get(SIDECAR_ENV)
+    return json.loads(override) if override else default_sidecar_command()
+
+
+def ask(prompt: str) -> str:
+    return input(prompt).strip()
+
+
+def choose(label: str, items: list[tuple[str, str]], given: str | None) -> str:
+    if given:
+        return given
+    if not items:
+        raise SystemExit(f"no {label} available")
+    for i, (_, name) in enumerate(items, 1):
+        say(f"  {i}. {name}")
+    while True:
+        answer = ask(f"Choose a {label} [1-{len(items)}]: ")
+        if answer.isdigit() and 1 <= int(answer) <= len(items):
+            return items[int(answer) - 1][0]
+
+
+# -- commands ---------------------------------------------------------------------------
+
+
+def cmd_token(args: argparse.Namespace) -> int:
+    if args.action == "set":
+        token = getpass.getpass("Paste the bot token (input hidden): ")
+        set_token(token)
+        say("Token saved to Windows Credential Manager.")
+    elif args.action == "clear":
+        clear_token()
+        say("Token removed.")
+    else:
+        say("A token is stored." if get_token() else "No token stored.")
+    return 0
+
+
+def cmd_chronicle(args: argparse.Namespace) -> int:
+    c = Chronicle.create(Path(args.path), args.name, SystemClock())
+    say(f"Created Chronicle '{c.name}' at {c.root}")
+    return 0
+
+
+def _connect() -> DiscordService:
+    token = get_token()
+    if not token:
+        raise SystemExit("No bot token. Run:  historia token set")
+    svc = DiscordService(command=sidecar_command())
+    ident = svc.connect(token)
+    say(f"Connected to Discord as {ident.username}.")
+    return svc
+
+
+def cmd_discord(args: argparse.Namespace) -> int:
+    svc = _connect()
+    try:
+        assert svc.identity is not None
+        say(f"Invite link: {svc.identity.invite_url}")
+        for g in svc.list_guilds():
+            say(f"{g.name}  (server {g.id})")
+            for ch in svc.list_voice_channels(g.id):
+                flag = "" if ch.can_connect else "  [no permission]"
+                names = ", ".join(m.display_name for m in ch.members)
+                say(f"    {ch.name}  (channel {ch.id}){flag}{'  - ' + names if names else ''}")
+    finally:
+        svc.close()
+    return 0
+
+
+def _roster_lines(status: SessionStatus) -> list[str]:
+    lines = []
+    for i, p in enumerate(status.participants, 1):
+        where = "here" if p.present else "away"
+        rec = "RECORDING" if p.recording else "not recorded"
+        extra = f", {p.decrypt_failures} decrypt failures" if p.decrypt_failures else ""
+        lines.append(f"  {i}. {p.display_name:<24} {p.consent.value:<10} {where:<5} {rec}{extra}")
+    return lines
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    try:
+        chronicle = Chronicle.open(Path(args.chronicle))
+    except ChronicleError as e:
+        raise SystemExit(str(e)) from e
+    svc = _connect()
+    try:
+        guilds = svc.list_guilds()
+        guild_id = choose("server", [(g.id, g.name) for g in guilds], args.guild)
+        channels = [c for c in svc.list_voice_channels(guild_id) if c.can_connect]
+        channel_id = choose("voice channel", [(c.id, c.name) for c in channels], args.channel)
+        title = args.title or ask("Session name: ")
+        session = RecordingSession(
+            chronicle, title, svc, SystemClock(), capture_info=svc.capture_info()
+        )
+        return _run_session(svc, session, guild_id, channel_id)
+    finally:
+        svc.close()
+
+
+def _run_session(
+    svc: DiscordService, session: RecordingSession, guild_id: str, channel_id: str
+) -> int:
+    runner = SessionRunner(session)
+    svc.bind_session(runner.post, session.origin_mono_ns)
+    runner.start()
+    seen: set[str] = set()
+    last_state: list[SessionState] = [session.state]
+
+    def watch(status: SessionStatus) -> None:
+        for p in status.participants:
+            if p.discord_user_id not in seen:
+                seen.add(p.discord_user_id)
+                if status.state is SessionState.RECORDING and p.consent is ConsentState.PENDING:
+                    say(
+                        f"\n!! {p.display_name} joined and is NOT recorded. "
+                        f"Type 'c <n>' after asking for consent ('l' lists numbers)."
+                    )
+        if status.state is not last_state[0]:
+            last_state[0] = status.state
+            say(f"\n== Session state: {status.state.value.upper()}")
+            for f in status.faults:
+                say(f"   fault: {f}")
+
+    runner.listeners.append(watch)
+    try:
+        joined = svc.join(guild_id, channel_id)
+        runner.call(
+            session.connected,
+            list(joined.members),
+            guild_id=joined.guild_id,
+            guild_name=joined.guild_name,
+            channel_id=joined.channel_id,
+            channel_name=joined.channel_name,
+        )
+        say(f"Joined '{joined.channel_name}' on '{joined.guild_name}'. Nothing is recorded yet.")
+        _collect_consent(runner, session)
+        if ask("Press Enter to START recording, or type q to cancel: ").lower() == "q":
+            runner.call(session.stop)
+            say("Cancelled; nothing was recorded.")
+            return 0
+        runner.call(session.start)
+        say("== RECORDING. Commands: l (list), c <n> (consent), x <n> (exclude/withdraw), stop")
+        _recording_loop(runner, session)
+    except KeyboardInterrupt:
+        say("\nStopping...")
+    except (SidecarError, SessionError) as e:
+        say(f"Error: {e}")
+    finally:
+        final = runner.call(session.stop)
+        runner.stop()
+        svc.unbind_session()
+    say(f"Final state: {final.value.upper()}")
+    say(f"Session folder: {session.vault.root}")
+    return 0 if final is SessionState.CAPTURED else 1
+
+
+def _collect_consent(runner: SessionRunner, session: RecordingSession) -> None:
+    while True:
+        status = runner.status()
+        pending = [p for p in status.participants if p.present and not p.consent.resolved]
+        if not pending:
+            if status.can_start:
+                return
+            say("Nobody to record in this channel yet; waiting (Ctrl+C to quit).")
+            threading.Event().wait(2.0)
+            continue
+        for p in pending:
+            while True:
+                a = ask(f"Has {p.display_name} consented to being recorded? [y/n]: ").lower()
+                if a in ("y", "n"):
+                    state = ConsentState.CONSENTED if a == "y" else ConsentState.EXCLUDED
+                    runner.call(session.set_consent, p.discord_user_id, state)
+                    break
+
+
+def _recording_loop(runner: SessionRunner, session: RecordingSession) -> None:
+    while runner.call(lambda: session.state) is SessionState.RECORDING:
+        try:
+            line = ask("> ")
+        except EOFError:
+            return
+        parts = line.split()
+        if not parts:
+            continue
+        cmd = parts[0].lower()
+        if cmd == "stop":
+            return
+        status = runner.status()
+        if cmd == "l":
+            say(f"state {status.state.value}, {status.offset_ns / 1e9:.0f} s since creation")
+            for row in _roster_lines(status):
+                say(row)
+        elif cmd in ("c", "x") and len(parts) == 2 and parts[1].isdigit():
+            idx = int(parts[1]) - 1
+            if not 0 <= idx < len(status.participants):
+                say("no such participant")
+                continue
+            p = status.participants[idx]
+            state = ConsentState.CONSENTED if cmd == "c" else ConsentState.EXCLUDED
+            try:
+                runner.call(session.set_consent, p.discord_user_id, state)
+                say(f"{p.display_name}: {runner.status().participants[idx].consent.value}")
+            except SessionError as e:
+                say(f"refused: {e}")
+        else:
+            say("commands: l, c <n>, x <n>, stop")
+
+
+# -- entry point ------------------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="historia", description="Consent-driven TTRPG recorder")
+    p.add_argument("-v", "--verbose", action="store_true", help="log to stderr")
+    sub = p.add_subparsers(dest="command")
+
+    t = sub.add_parser("token", help="store or clear the Discord bot token")
+    t.add_argument("action", choices=["set", "clear", "status"])
+    t.set_defaults(func=cmd_token)
+
+    c = sub.add_parser("chronicle", help="create a Chronicle (a campaign's library)")
+    c.add_argument("path")
+    c.add_argument("--name", required=True)
+    c.set_defaults(func=cmd_chronicle)
+
+    d = sub.add_parser("discord", help="log in and list servers and voice channels")
+    d.set_defaults(func=cmd_discord)
+
+    r = sub.add_parser("record", help="record a session from the command line")
+    r.add_argument("--chronicle", required=True)
+    r.add_argument("--title")
+    r.add_argument("--guild")
+    r.add_argument("--channel")
+    r.set_defaults(func=cmd_record)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(
+        level=logging.INFO if args.verbose else logging.WARNING,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    if not getattr(args, "func", None):
+        build_parser().print_help()
+        return 0
+    try:
+        return int(args.func(args))
+    except SidecarError as e:
+        say(f"Discord error: {e}")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

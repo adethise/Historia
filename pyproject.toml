@@ -7,7 +7,9 @@ name = "historia"
 version = "0.0.0"
 description = "Consent-driven TTRPG session capture and campaign history"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "keyring>=25.7.0",
+]
 
 [project.scripts]
 historia = "historia.app:main"
@@ -26,7 +28,7 @@ packages = ["src/historia"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["-ra", "--strict-markers"]
+addopts = ["-ra", "--strict-markers", "-m", "not live"]
 markers = [
     "live: needs real Discord bot tokens and a test server (opt-in: -m live)",
     "slow: loads a real STT model",

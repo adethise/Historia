@@ -39,8 +39,13 @@ placeholder composition root. Increment 2 (the capture spike) is done: DAVE
 per-user receive works on Windows through a Node sidecar (`sidecar/`, ADR 0003)
 with a receive tap (`sidecar/src/receive.mjs`, `npm test --prefix sidecar`). The
 Discord test setup (recorder + two emitter bots) lives in the git-ignored `.env`;
-check it with `uv run python scripts/check_discord_setup.py`. Next: increment 7,
-the real sidecar protocol and Python supervisor.
+check it with `uv run python scripts/check_discord_setup.py`. Increment 7 is
+done: the sidecar protocol (`sidecar/src/main.mjs`), the Python supervisor and
+`DiscordService` (`capture/sidecar.py`, `capture/discord.py`), the engine thread
+(`recording/runner.py`), keyring token storage, and a headless CLI (`historia
+token|chronicle|discord|record`). A live end-to-end test with the emitter bots runs
+with `uv run pytest -m live` (excluded by default). Next: increment 8 (startup
+recovery), then STT, transcript export, and the GUI.
 
 ## Starting Phase 1
 

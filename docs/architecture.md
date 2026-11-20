@@ -79,6 +79,28 @@ sequenceDiagram
 Stopping capture completes the irreplaceable part. STT begins only from saved files
 and may be restarted without reopening Discord.
 
+## Capture sidecar boundary (ADR 0003)
+
+Discord voice is handled by a Node process (`sidecar/src/main.mjs`), supervised by
+`historia.capture.sidecar.SidecarProcess` and wrapped by
+`historia.capture.discord.DiscordService`. They speak JSON lines over stdio:
+commands on stdin, replies and events on stdout, redacted logs on stderr. The
+protocol is documented at the top of `sidecar/src/protocol.mjs` and `main.mjs`.
+
+- The bot token goes to the sidecar once, inside `hello` on stdin. It never
+  appears in a command line, a log, or a manifest. Python stores it in Windows
+  Credential Manager (`historia.secrets_store`).
+- The sidecar forwards Opus only for users Python has subscribed (second consent
+  gate). It never writes files.
+- Arrival times are `process.hrtime` nanoseconds. A ping handshake measures the
+  offset to Python's `perf_counter_ns` (both QPC), and the result is recorded in
+  the manifest's `capture` block.
+- The recording engine runs on its own thread (`recording/runner.py`). Sidecar
+  events and operator actions are queued to it; the GUI and CLI never block it.
+- If the sidecar exits unexpectedly the session finalizes `Interrupted`
+  (`capture_crash`). If stdin closes because Python died, the sidecar leaves the
+  channel and exits.
+
 ## Components and responsibilities
 
 | Component | Owns | Must not own |

@@ -148,7 +148,8 @@ and its test.
    - Withdrawal closes the track immediately.
    - Leave and rejoin creates a new interval.
    - Finalize on stop, bot disconnect, shutdown, and write fault.
-   - Includes the `historia record` CLI.
+   - The `historia record` CLI moved to increment 7, where a real capture source
+     exists to drive it.
    - *Guards:* recording without consent; misattribution; losing a session on
      any of these stop paths.
    - *Test:* scripted fake-sidecar scenarios that mirror MVP acceptance

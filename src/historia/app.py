@@ -1,15 +1,17 @@
-"""Composition root for the first Historia capture spike.
+"""Composition root.
 
-Keep provider and framework imports out of the core package. Wire concrete Discord,
-storage, and STT adapters here once the two-speaker spike selects them.
+``historia`` with a subcommand runs the headless CLI (``historia.cli``). The PySide6
+window (increment 11) will become the default when no subcommand is given.
 """
 
+import sys
 
-def main() -> int:
-    """Start the application after concrete adapters have been selected."""
-    print("Historia project seed: Phase 1 not yet implemented; see CLAUDE.md")
-    return 0
+from historia.cli import main as cli_main
+
+
+def main(argv: list[str] | None = None) -> int:
+    return cli_main(argv)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main(sys.argv[1:]))

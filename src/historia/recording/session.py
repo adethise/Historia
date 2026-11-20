@@ -155,6 +155,11 @@ class RecordingSession:
     def offset_now(self) -> int:
         return self._clock.mono_ns() - self._origin_mono
 
+    @property
+    def origin_mono_ns(self) -> int:
+        """Monotonic time of offset 0; capture adapters convert arrival times with it."""
+        return self._origin_mono
+
     def _utc(self) -> str:
         return iso_utc(self._clock.utc_now())
 
@@ -538,7 +543,13 @@ class RecordingSession:
         recorder = TrackRecorder(sink, start_sample, chunk_samples=self._chunk_samples)
         self._tracks.append(record)
         self._open[user_id] = _OpenTrack(record, recorder, entry)
-        self._control.subscribe(user_id)
+        if not self._try("subscribe", lambda: self._control.subscribe(user_id)):
+            # The track stays open (it records silence) and the fault is visible in
+            # status; the operator decides whether to stop.
+            self._try(
+                "audit",
+                lambda: self._audit("subscribe_failed", participant_id=entry.participant.id),
+            )
         self._audit(
             "track_opened",
             participant_id=entry.participant.id,
