@@ -22,9 +22,14 @@ goto launch
 
 :sync
 rem Fast when nothing changed; installs new dependencies after a code update.
+rem With an NVIDIA GPU, keep NVIDIA's CUDA libraries (the "cuda" extra) installed:
+rem without them transcription cannot use the GPU.
 where uv >nul 2>nul
 if errorlevel 1 goto launch
-uv sync --frozen --quiet
+set "EXTRA="
+where nvidia-smi >nul 2>nul
+if not errorlevel 1 set "EXTRA=--extra cuda"
+uv sync --frozen --quiet --inexact %EXTRA%
 if errorlevel 1 goto failed
 
 :launch

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -58,7 +59,62 @@ LOW_LOGPROB = -1.0
 #: A segment ending this close to the decoded edge may have been cut by it.
 EDGE_SAMPLES = SAMPLE_RATE // 10
 
-Progress = Callable[[str, float], None]
+
+@dataclass(frozen=True)
+class RunProgress:
+    """A snapshot for progress displays. ``fraction`` never goes backwards."""
+
+    stage: str  # "checking audio", "loading model", "transcribing", "exporting", "done"
+    fraction: float
+    track_index: int = 0  # 1-based; 0 before the first track
+    track_count: int = 0
+    audio_done_s: float = 0.0
+    audio_total_s: float = 0.0
+    elapsed_s: float = 0.0
+    eta_s: float | None = None
+    speed_x: float | None = None  # audio seconds processed per wall-clock second
+
+
+Progress = Callable[[RunProgress], None]
+
+
+class _Tracker:
+    def __init__(self, total_samples: int, track_count: int, callback: Progress | None):
+        self.total = max(1, total_samples)
+        self.track_count = track_count
+        self.callback = callback
+        self.started = time.monotonic()
+        self.done = 0
+        self.track_index = 0
+        self.stage = "starting"
+
+    def report(self, stage: str | None = None, done: int | None = None) -> None:
+        if stage is not None:
+            self.stage = stage
+        if done is not None:
+            self.done = max(self.done, min(done, self.total))
+        if self.callback is None:
+            return
+        elapsed = time.monotonic() - self.started
+        fraction = self.done / self.total
+        audio_done = self.done / SAMPLE_RATE
+        eta = speed = None
+        if fraction >= 0.02 and elapsed > 1:
+            eta = elapsed * (1 - fraction) / fraction
+            speed = audio_done / elapsed
+        self.callback(
+            RunProgress(
+                self.stage,
+                fraction,
+                self.track_index,
+                self.track_count,
+                audio_done,
+                self.total / SAMPLE_RATE,
+                elapsed,
+                eta,
+                speed,
+            )
+        )
 
 
 class TranscriptionError(Exception):
@@ -203,17 +259,24 @@ def _run(
     )
     set_state(SessionState.TRANSCRIBING, run_id=run_id)
 
+    spans = [_track_span(t) for t in tracks]
+    tracker = _Tracker(sum(e - s for s, e in spans), len(tracks), progress)
     try:
+        tracker.report("checking audio")
         for t in tracks:
             for c in t["chunks"]:
                 if not vault.verify_chunk(c):
                     raise TranscriptionError(f"checksum mismatch: {c['path']}")
-        total = (
-            sum(max(0, (t.get("end_sample") or 0) - (t.get("start_sample") or 0)) for t in tracks)
-            or 1
-        )
-        done = 0
-        for t in tracks:
+        load = getattr(stt, "load", None)
+        if callable(load) and any(e > s for s, e in spans):
+            tracker.report("loading model")
+            load()
+            run_meta["stt"] = stt.describe()  # the device actually in use after loading
+            _write_json(run_dir / "run.json", run_meta)
+        done_before = 0
+        for i, (t, (s, e)) in enumerate(zip(tracks, spans, strict=True), 1):
+            tracker.track_index = i
+            tracker.report("transcribing", done_before)
             _transcribe_track(
                 vault,
                 stt,
@@ -224,16 +287,16 @@ def _run(
                 window_s,
                 overlap_s,
                 report,
+                lambda pos, base=done_before, start=s: tracker.report(done=base + pos - start),
             )
-            done += max(0, (t.get("end_sample") or 0) - (t.get("start_sample") or 0))
-            if progress:
-                progress(t["id"], done / total)
+            done_before += e - s
+            tracker.report(done=done_before)
     except BaseException as e:
         report.status = "failed"
         report.error = f"{type(e).__name__}: {e}"
         if isinstance(e, KeyboardInterrupt):
             report.error = "interrupted by user"
-        run_meta.update(status="failed", ended_utc=now(), error=report.error)
+        run_meta.update(status="failed", ended_utc=now(), error=report.error, stt=stt.describe())
         _write_json(run_dir / "run.json", run_meta)
         runs[-1].update(status="failed", error=report.error)
         set_state(SessionState.TRANSCRIPTION_FAILED, run_id=run_id, error=report.error)
@@ -246,6 +309,7 @@ def _run(
     run_meta.update(
         status="completed",
         ended_utc=now(),
+        stt=stt.describe(),  # final state, including any mid-run CPU fallback
         counts={
             "segments": report.segments,
             "windows": report.windows,
@@ -257,6 +321,7 @@ def _run(
     runs[-1].update(status="completed", ended_utc=run_meta["ended_utc"], segments=report.segments)
     manifest["current_stt_run"] = run_id
     set_state(SessionState.TRANSCRIBED, run_id=run_id)
+    tracker.report("exporting")
     try:
         report.transcript_dir = str(
             export_transcript(vault, clock, run_id=run_id, chronicle_name=chronicle_name)
@@ -264,7 +329,15 @@ def _run(
     except Exception as e:  # noqa: BLE001 - the run itself succeeded; export is rebuildable
         report.export_error = f"{type(e).__name__}: {e}"
         audit("transcript_export_failed", run_id=run_id, error=report.export_error)
+    tracker.report("done", tracker.total)
     return report
+
+
+def _track_span(track: dict[str, Any]) -> tuple[int, int]:
+    chunks = track["chunks"]
+    if not chunks:
+        return 0, 0
+    return chunks[0]["start_sample"], chunks[-1]["start_sample"] + chunks[-1]["sample_count"]
 
 
 def _transcribe_track(
@@ -277,12 +350,13 @@ def _transcribe_track(
     window_s: int,
     overlap_s: int,
     report: RunReport,
+    at: Callable[[int], None] | None = None,
 ) -> None:
+    """``at(sample)`` is called with the track position reached so far."""
     chunks = track["chunks"]
     if not chunks:
         return
-    start = chunks[0]["start_sample"]
-    end = chunks[-1]["start_sample"] + chunks[-1]["sample_count"]
+    start, end = _track_span(track)
     window, overlap = window_s * SAMPLE_RATE, overlap_s * SAMPLE_RATE
     cursor, k = start, 0
     while cursor < end:
@@ -292,9 +366,19 @@ def _transcribe_track(
         if not has_speech(in_window):
             report.skipped_silent_windows += 1
             cursor, k = nominal_end, k + 1
+            if at:
+                at(cursor)
             continue
         audio = decode_window(vault.root, chunks, cursor, decode_end)
-        output = stt.transcribe(audio)
+        span_end = decode_end if decode_end >= end else nominal_end
+
+        def window_progress(
+            fraction: float, base: int = cursor, span: int = span_end - cursor
+        ) -> None:
+            if at:
+                at(base + int(span * max(0.0, min(1.0, fraction))))
+
+        output = stt.transcribe(audio, progress=window_progress)
         report.windows += 1
         raw_name = f"{track['id']}-w{k:03d}.json"
         _write_json(
@@ -341,6 +425,8 @@ def _transcribe_track(
             cursor = max(nominal_end, last_end or nominal_end)
         else:
             cursor = end
+        if at:
+            at(cursor)
         k += 1
 
 

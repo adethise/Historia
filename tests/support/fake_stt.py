@@ -21,8 +21,10 @@ class EnergyStt:
     def describe(self) -> dict[str, Any]:
         return {"provider": "fake-energy", "model": "none", "settings": {}}
 
-    def transcribe(self, audio: np.ndarray) -> SttOutput:
+    def transcribe(self, audio: np.ndarray, progress: Any = None) -> SttOutput:
         self.calls += 1
+        if progress:
+            progress(0.5)
         self.window_lengths.append(len(audio) / STT_SAMPLE_RATE)
         if self.on_call:
             self.on_call(self.calls)
@@ -43,4 +45,6 @@ class EnergyStt:
                 segments.append(SttSegment(s, e, text, -0.2, 0.01, (SttWord(s, e, text, 0.9),)))
                 start = None
         raw = {"segments": [{"start": s.start_s, "end": s.end_s, "text": s.text} for s in segments]}
+        if progress:
+            progress(1.0)
         return SttOutput(segments, "en", 1.0, raw)

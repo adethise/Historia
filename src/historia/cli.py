@@ -182,38 +182,100 @@ def cmd_verify(args: argparse.Namespace) -> int:
 TRANSCRIBE_PENDING = {"captured", "interrupted", "transcription_failed", "transcribing"}
 
 
+def _hms(seconds: float) -> str:
+    s = int(max(0, seconds))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+class ProgressPrinter:
+    """Prints ``stage:`` lines on change and throttled ``progress:`` lines.
+
+    The window parses these exact prefixes (``gui/sessions_page.py``).
+    """
+
+    def __init__(self, stt: object, interval_s: float = 2.0):
+        self.stt = stt
+        self.interval = interval_s
+        self.last_stage = ""
+        self.last_print = 0.0
+
+    def __call__(self, p: object) -> None:
+        import time as _time
+
+        stage = p.stage  # type: ignore[attr-defined]
+        if stage != self.last_stage:
+            self.last_stage = stage
+            say(f"stage: {self._stage_text(stage)}")
+        now = _time.monotonic()
+        if stage != "transcribing" or now - self.last_print < self.interval:
+            return
+        self.last_print = now
+        parts = [
+            f"progress: {p.fraction * 100:.1f}%",  # type: ignore[attr-defined]
+            f"track {p.track_index}/{p.track_count}",  # type: ignore[attr-defined]
+            f"{_hms(p.elapsed_s)} elapsed",
+        ]  # type: ignore[attr-defined]
+        if p.eta_s is not None:  # type: ignore[attr-defined]
+            parts.append(f"~{_hms(p.eta_s)} left")  # type: ignore[attr-defined]
+        if p.speed_x is not None:  # type: ignore[attr-defined]
+            parts.append(f"{p.speed_x:.1f}x real time")  # type: ignore[attr-defined]
+        say(" | ".join(parts))
+
+    def _stage_text(self, stage: str) -> str:
+        if stage == "loading model":
+            name = getattr(self.stt, "model_name", "model")
+            cached = getattr(self.stt, "model_cached", lambda: True)()
+            return (
+                f"loading {name}"
+                if cached
+                else f"downloading {name} (first use only; large-v3 is about 3 GB)"
+            )
+        return stage
+
+
 def cmd_transcribe(args: argparse.Namespace) -> int:
     from historia.transcription.run import TranscriptionError, transcribe_session
-    from historia.transcription.whisper import FasterWhisperStt
+    from historia.transcription.whisper import FasterWhisperStt, SttDeviceError
 
     try:
         chronicle = Chronicle.open(Path(args.chronicle))
     except ChronicleError as e:
         raise SystemExit(str(e)) from e
     if args.session:
-        targets = [args.session]
+        targets = list(dict.fromkeys(args.session))
     else:
         targets = [s.id for s in chronicle.list_sessions() if s.state in TRANSCRIBE_PENDING]
         if not targets:
             say("No sessions waiting for transcription.")
             return 0
-    stt = FasterWhisperStt(model=args.model, device=args.device, language=args.language)
-    say(f"Speech-to-text: faster-whisper {stt.model_name} on {stt.device} (local; no upload).")
+    try:
+        stt = FasterWhisperStt(model=args.model, device=args.device, language=args.language)
+    except SttDeviceError as e:
+        say(f"ERROR: {e}")
+        return 3
+    device = getattr(stt, "device", "")
+    where = {"cuda": "the NVIDIA GPU", "cpu": "the CPU"}.get(device, device or "?")
+    say(f"Speech-to-text: {getattr(stt, 'model_name', 'model')} on {where} (local; no upload).")
+    warning = getattr(stt, "warning", None)
+    if warning:
+        say("!" * 72)
+        say(f"WARNING: {warning}")
+        say("!" * 72)
     ok = True
-    for sid in targets:
-        say(f"Transcribing {sid} ...")
+    titles = {s.id: s.title for s in chronicle.list_sessions()}
+    for n, sid in enumerate(targets, 1):
+        say(f"session: {n}/{len(targets)} {titles.get(sid) or sid}")
         try:
             report = transcribe_session(
-                chronicle,
-                sid,
-                stt,
-                SystemClock(),
-                progress=lambda _t, f: say(f"   {f:.0%} of audio processed"),
+                chronicle, sid, stt, SystemClock(), progress=ProgressPrinter(stt)
             )
         except TranscriptionError as e:
             say(f"   skipped: {e}")
             ok = False
             continue
+        except SttDeviceError as e:
+            say(f"ERROR: {e}")
+            return 3
         if report.status == "completed":
             say(f"   done: {report.segments} segment(s), run {report.run_id}")
             if report.transcript_dir:
@@ -223,6 +285,8 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         else:
             say(f"   FAILED ({report.error}); audio is untouched, run again to retry")
             ok = False
+            if report.error and report.error.startswith("SttDeviceError"):
+                return 3  # the next session would fail the same way
     return 0 if ok else 1
 
 
@@ -387,9 +451,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     tr = sub.add_parser("transcribe", help="transcribe captured sessions locally (Whisper)")
     tr.add_argument("--chronicle", required=True)
-    tr.add_argument("--session", help="session id (default: every session waiting)")
-    tr.add_argument("--model", default="auto", help="auto, tiny, small, medium, large-v3, ...")
-    tr.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
+    tr.add_argument(
+        "--session",
+        action="append",
+        help="session id; repeat for several (default: every session waiting)",
+    )
+    tr.add_argument(
+        "--model", default="auto", help="auto, large-v3, large-v3-turbo, medium, small, base, tiny"
+    )
+    tr.add_argument(
+        "--device",
+        default="auto",
+        choices=["auto", "cuda", "cpu"],
+        help="auto/cuda require an NVIDIA GPU (error otherwise); cpu is very slow",
+    )
     tr.add_argument("--language", help="e.g. en, fr (default: detect)")
     tr.set_defaults(func=cmd_transcribe)
 

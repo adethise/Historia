@@ -38,7 +38,10 @@ if ($nodeMajor -lt 22) { Fail "Node.js $((node --version)) is too old; version 2
 Write-Host '1/3 Python 3.12 and dependencies...' -ForegroundColor Cyan
 uv python find 3.12 *> $null
 if ($LASTEXITCODE -ne 0) { uv python install 3.12 }
-uv sync
+# With an NVIDIA GPU, also install NVIDIA's cuBLAS/cuDNN (~1.2 GB): the driver alone
+# is not enough for GPU transcription, and Historia refuses to fall back to the CPU.
+$hasNvidia = [bool](Get-Command nvidia-smi -ErrorAction SilentlyContinue)
+if ($hasNvidia) { uv sync --extra cuda } else { uv sync }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host '2/3 Discord capture sidecar...' -ForegroundColor Cyan
@@ -46,7 +49,11 @@ npm ci --prefix sidecar --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host '3/3 Checking speech-to-text hardware...' -ForegroundColor Cyan
-uv run python -c "import ctranslate2; n = ctranslate2.get_cuda_device_count(); print('NVIDIA GPU found: large-v3 will run on the GPU.' if n else 'No CUDA GPU: transcription will use the CPU (model small by default).')"
+uv run python -c "from historia.transcription.whisper import FasterWhisperStt as S; s = S(model='tiny'); s.load(); print('NVIDIA GPU ready: transcription will run on the GPU.')"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host 'Transcription cannot use a GPU on this PC (see the message above).' -ForegroundColor Yellow
+    Write-Host 'Recording works normally. Transcription will only run if you choose the CPU device (very slow).' -ForegroundColor Yellow
+}
 
 if ($Model) {
     Write-Host "Downloading Whisper model '$Model' (one time)..." -ForegroundColor Cyan

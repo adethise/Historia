@@ -69,5 +69,8 @@ def test_tiny_model_transcribes_each_speaker(tmp_path: Path, device: str) -> Non
     meta = json.loads((s.vault.root / "stt" / report.run_id / "run.json").read_text())
     assert meta["stt"]["provider"] == "faster-whisper"
     assert meta["stt"]["model"] == "tiny"
-    print(f"\n[{device}] device used: {meta['stt']['device']}, fallback: {meta['stt']['fallback']}")
+    # Recorded after the run: really the GPU for "auto" (no silent CPU fallback exists).
+    assert meta["stt"]["device"] == ("cpu" if device == "cpu" else "cuda")
+    assert bool(meta["stt"]["warning"]) == (device == "cpu")
+    print(f"\n[{device}] device used: {meta['stt']['device']}")
     print(f"[{device}] Alice: {text['Alice']!r}\n[{device}] Bob: {text['Bob']!r}")

@@ -171,14 +171,52 @@ def test_transcribe_from_sessions_tab(qtbot, services, tmp_path) -> None:
     w.chronicle_page.open_path(chronicle.root)
     page = w.sessions_page
     page.model_combo.setCurrentText("small")
-    assert page.transcribe_command(s.id)[-2:] == ["--model", "small"]
+    assert page.transcribe_command(s.id)[-4:] == ["--model", "small", "--device", "auto"]
     page.table.selectRow(0)
     qtbot.mouseClick(page.transcribe_button, Qt.MouseButton.LeftButton)
+    assert not page.progress.isHidden()  # shown (the Sessions tab itself is not on screen)
     qtbot.waitUntil(lambda: not page.busy, timeout=60_000)
-    assert "fake worker: completed" in page.log.toPlainText()
+    log = page.log.toPlainText()
+    assert "session: 1/1" in log and "stage: transcribing" in log
+    assert "progress:" not in log  # progress lines drive the bar, not the log
+    assert page.progress.value() == 1000
+    assert page.status.text() == "Transcription finished."
     assert page.table.item(0, 2).text() == "transcribed"
     assert page.table.item(0, 3).text() == "yes"
     assert services.settings.load().stt_model == "small"
+
+
+def test_progress_lines_drive_the_bar_across_sessions(qtbot, services) -> None:
+    w = _window(qtbot, services)
+    page = w.sessions_page
+    page._line("session: 2/4 Night 2")
+    assert page.progress.value() == 250
+    page._line("progress: 50.0% | track 1/3 | 0:01:00 elapsed | ~0:01:00 left | 12.0x real time")
+    assert page.progress.value() == 375  # (1 + 0.5) / 4
+    assert "Session 2/4: 50%" in page.status.text() and "12.0x real time" in page.status.text()
+
+
+def test_gpu_error_is_shown_to_the_operator(qtbot, services, dialogs) -> None:
+    w = _window(qtbot, services)
+    page = w.sessions_page
+    page._line("ERROR: No usable NVIDIA GPU was found for transcription. Fix: run install")
+    page._finished(3)
+    assert dialogs["notes"][-1][0] == "Transcription could not run"
+    assert "NVIDIA GPU" in dialogs["notes"][-1][1]
+
+
+def test_cpu_device_needs_confirmation(qtbot, services, tmp_path, dialogs) -> None:
+    w = _window(qtbot, services)
+    w.chronicle_page.create(tmp_path / "Thousands", "Strength of Thousands")
+    page = w.sessions_page
+    dialogs["confirm"] = False
+    page.device_combo.setCurrentIndex(page.device_combo.findData("cpu"))
+    assert page.device == "auto"  # declined: back to the GPU
+    dialogs["confirm"] = True
+    page.device_combo.setCurrentIndex(page.device_combo.findData("cpu"))
+    assert page.device == "cpu"
+    assert services.settings.load().stt_device == "cpu"
+    assert page.transcribe_command("x")[-2:] == ["--device", "cpu"]
 
 
 def test_new_chronicle_asks_only_for_a_name_and_creates_its_folder(

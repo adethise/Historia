@@ -31,8 +31,9 @@ test in `docs/gate-test.md`, then a first real session.
 
 - Stack: uv + Python 3.12 (ADR 0002); Node sidecar for Discord voice receive with
   DAVE (`sidecar/`, ADR 0003); Ogg Opus pass-through, 30 s chunks, shared timeline
-  (ADR 0004); local faster-whisper STT (ADR 0005); PySide6 window, Chronicles,
-  Credential Manager token (ADR 0006).
+  (ADR 0004); local faster-whisper STT (ADR 0005), GPU-only by default with
+  NVIDIA's cuBLAS/cuDNN as the `cuda` extra and no silent CPU fallback (ADR 0007);
+  PySide6 window, Chronicles, Credential Manager token (ADR 0006).
 - Code: `core/` (records, consent, state machine), `storage/` (Chronicles, vault,
   atomic files, session lock), `capture/` (port, timeline, Ogg muxer, sidecar
   supervisor, `DiscordService`), `recording/` (session engine, runner thread,
@@ -44,8 +45,9 @@ test in `docs/gate-test.md`, then a first real session.
   `uv run python scripts/check_discord_setup.py`), `npm test --prefix sidecar`.
 - Operator docs: `docs/operator-guide.md`; install: `scripts/install.ps1`.
 - Known open items: the discord.js #11653 workaround is unit-tested only; real
-  desktop clients (vs. bots) are validated by the gate test; `large-v3` speed on a
-  multi-hour session is not yet measured.
+  desktop clients (vs. bots) are validated by the gate test; `large-v3` speed is
+  measured on synthetic audio (~24× real time end to end on an RTX 4090, ADR 0007)
+  but not yet on a real multi-hour session.
 ## Starting Phase 1
 
 1. Write `docs/plans/phase-1.md`: the implementation plan for Phase 1 in

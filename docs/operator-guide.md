@@ -159,10 +159,23 @@ red: check your disk and connection.
 On the **Sessions** tab, select a session and press **Transcribe selected** (or
 **Transcribe all waiting**).
 
-- **Model:** `auto` uses `large-v3` on an NVIDIA GPU and `small` on CPU.
-  `large-v3` is the most accurate. On CPU, `small` or `medium` are practical.
+- **Device:** **NVIDIA GPU** (default). Historia does *not* quietly fall back to
+  the CPU: if the GPU can't be used, transcription stops at once with a message
+  explaining how to fix it, usually by rerunning `scripts\install.ps1`, which
+  installs NVIDIA's CUDA libraries. **CPU (very slow)** must be chosen deliberately
+  and asks for confirmation. On the CPU, `large-v3` runs at about real time (a
+  4-hour session with 5 players can take a day), so use `small` or `base` there.
+- **Model:** `auto` = `large-v3` on the GPU (most accurate). `large-v3-turbo` is
+  faster with slightly lower accuracy.
 - **Language:** leave empty to auto-detect, or set it (e.g. `fr`, `en`) if
   detection picks the wrong language.
+- **Progress:** a progress bar and a status line show the session (n of m), the
+  stage (loading or downloading the model, transcribing, exporting), the track,
+  time elapsed, an estimate of the time left, and the speed. On an RTX 4090,
+  expect roughly 15–25× real time over the total length of all tracks, so a few
+  minutes for a short session.
+- The first transcription downloads the model once (`large-v3` is about 3 GB).
+  All queued sessions are transcribed in one go, loading the model only once.
 - Transcription runs as a separate process and never touches the recordings. If it
   fails or is stopped, just run it again: each attempt is kept and the session is
   marked accordingly.
@@ -199,7 +212,8 @@ Fantasy names will often be misspelled; Phase 2 adds the correction tools.
 | "Discord rejected this token" | Copy the token again; **Reset Token** creates a new one and invalidates the old. |
 | "Node.js is not installed" | `winget install OpenJS.NodeJS.LTS`, then rerun the installer. |
 | "run: npm ci --prefix …sidecar" | Rerun `scripts\install.ps1`. |
-| Transcription is very slow | Pick a smaller model, or use a computer with an NVIDIA GPU. |
+| "No usable NVIDIA GPU" or "The NVIDIA GPU could not run transcription" | Rerun `scripts\install.ps1` (installs NVIDIA's CUDA libraries) and update the NVIDIA driver. Without an NVIDIA GPU, choose Device: CPU (very slow) with a small model. |
+| Transcription is slow on the GPU | Try `large-v3-turbo`. Check that nothing else is using the GPU heavily (games, other AI tools). |
 
 ## 10. Command line (optional)
 

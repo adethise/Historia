@@ -28,6 +28,7 @@ class Settings:
     last_channel_id: str = ""
     stt_model: str = "auto"
     stt_language: str = ""
+    stt_device: str = "auto"  # "auto" requires an NVIDIA GPU; "cpu" is an explicit opt-in
     #: Where "New Chronicle" creates folders; empty means Documents\Historia Chronicles.
     chronicles_root: str = ""
 

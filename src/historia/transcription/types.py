@@ -7,6 +7,7 @@ provider's complete response, which is persisted before anything is normalized.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -46,6 +47,12 @@ class SpeechToText(Protocol):
         """Provider, model, settings, versions, and device actually used."""
         ...
 
-    def transcribe(self, audio: np.ndarray) -> SttOutput:
-        """Transcribe 16 kHz mono float32 audio."""
+    def transcribe(
+        self, audio: np.ndarray, progress: Callable[[float], None] | None = None
+    ) -> SttOutput:
+        """Transcribe 16 kHz mono float32 audio.
+
+        ``progress(fraction)`` may be called as the window is processed (0..1).
+        Adapters may also offer ``load()`` (prepare the model) and expose ``warning``.
+        """
         ...
