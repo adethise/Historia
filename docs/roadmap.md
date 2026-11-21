@@ -131,7 +131,11 @@ can hear the source behind any line and correct it without losing the original.
 - Append-only correction overlay for text, speaker, time bounds, and names, with
   author, reason, superseded value, and source span.
 - Effective-transcript view and re-export with originals still visible.
-- Campaign glossary for STT retries, without rewriting raw output.
+- Campaign glossary that grows out of review, not as a separate admin task: when
+  a reviewer corrects a name (Sérine → Seryn), the correction interface offers to
+  add the corrected form to the glossary in the same action, keeping the misheard
+  form as a known variant. The glossary feeds STT retries and later skills, and
+  never rewrites raw output.
 - Export and delete workflows that list every affected artifact before running
   (Chronicles already group sessions by campaign since Phase 1).
 - Optional SQLite index, rebuildable from files.
@@ -141,13 +145,14 @@ transcripts are the input for Phase 3, and permission-cleared excerpts or
 synthetic equivalents seed the skill fixtures.
 
 **Exit criteria.** Real sessions are corrected for names and speakers, re-exports
-reflect the corrections, raw segments remain intact and linked.
+reflect the corrections, raw segments remain intact and linked, and the glossary
+for those sessions was built from the correction flow.
 
 ### Phase 3 — Relevance and IC/OOC skill
 
 **Goal.** First interpretive skill: label each transcript span by relevance,
-discourse mode (IC/OOC/narration), speech act, and fictional status, so later
-skills can ignore noise without ever deleting it.
+discourse mode (IC/OOC/narration), speech act, and fictional status, so each
+later skill can select the material it needs without anything being deleted.
 
 **Scope.**
 - Model-provider port with one adapter.
@@ -155,8 +160,12 @@ skills can ignore noise without ever deleting it.
   validation, full run provenance (input IDs, correction revision, provider,
   model, parameters, prompt hash, usage, raw output), failed runs kept and
   excluded.
-- Labels joined to transcript segments by ID; low-relevance spans filtered from
-  later prompts but retained.
+- Labels joined to transcript segments by ID. Labels describe material; they do
+  not gate it. Relevance depends on the consumer: rules talk may be noise for a
+  narrative recap but explain why a character adopted a strategy; an OOC joke is
+  not canon but may be a memorable quote. Each downstream skill declares in its
+  input contract which labels it selects, and no single label excludes a span
+  from every skill.
 - Synthetic fixtures with gold labels: sarcasm, cross-talk, a joke about killing
   an NPC, rules talk using character names, an unaccepted proposal, a key
   decision buried in chatter. A regression suite runs them.
@@ -184,11 +193,21 @@ proposals, and rumors never silently become campaign history.
   Phases 3 and 4 now, not earlier.
 - Fixtures: IC lie vs. OOC fact, hypothetical vs. chosen action, GM retcon.
 - Canon review queue: nothing becomes effective canon without human approval.
+  A five-hour session can yield hundreds of claims, so the queue must make review
+  cheaper than note-taking: claims grouped by scene, entity, or thread; batch
+  approval of coherent, unambiguous groups; ambiguous, conflicting, and
+  low-confidence claims surfaced first with their competing evidence. Unreviewed
+  claims stay visibly provisional instead of blocking later phases.
 
 **Human checkpoint.** The GM rules on the canon queue for real sessions.
 
 **Exit criteria.** Every claim cites source spans or says "insufficient
-evidence"; fixtures pass; real sessions have a GM-approved canon set.
+evidence"; fixtures pass; real sessions have a GM-approved canon set; GM review
+time for a full real session is measured and judged acceptable against writing
+notes by hand.
+
+**Key risk.** Review burden. If approval costs more than conventional notes,
+Historia fails its purpose regardless of extraction quality.
 
 ### Phase 5 — Events, characters, and campaign memory
 
@@ -199,8 +218,14 @@ search.
 **Scope.**
 - Focused extraction skills: events, character observations, entities and
   aliases (no premature merging), threads (opened/advanced/resolved), decisions.
+- Interpretations alongside facts: evidence-backed interpretations (a character
+  growing protective of another, though neither player nor GM has said so) are
+  first-class records, typed as interpretation, citing their supporting spans and
+  carrying confidence. They are never promoted to canon by accumulation, and
+  notes and histories always show them as distinct from canon.
 - Projections built only from cited records: session chronology, recap, canon
-  changes, character histories, NPC/place/item/faction updates, open hooks.
+  changes, character histories, NPC/place/item/faction updates, open hooks,
+  memorable quotes.
 - Search where every hit and note sentence links to transcript spans and
   playable audio.
 - Correction propagation: show affected records, rebuild only approved scope,
@@ -209,17 +234,21 @@ search.
 **Human checkpoint.** The group reads notes for real sessions, traces doubtful
 sentences to source, corrects them, and approves the resulting rebuilds.
 
-**Exit criteria.** Every note sentence reaches its supporting audio; a correction
-produces a scoped, approved rebuild with old revisions still inspectable.
+**Exit criteria.** Every note sentence reaches its supporting audio; readers can
+tell canon from interpretation at a glance; a correction produces a scoped,
+approved rebuild with old revisions still inspectable.
 
 ### Phase 6 — Spotlight and consistency
 
 **Goal.** Cautious cross-session insight once several sessions exist.
 
 **Scope.**
-- Spotlight: transparent signals first (duration, turns, character-focused
-  scenes, initiated actions, accepted ideas, key outcomes, attribution
-  uncertainty), then an explanatory skill; trends and caveats, never rankings.
+- Spotlight as an editorial concern, not a performance metric: its purpose is to
+  help the group remember everyone's contributions and notice whose threads have
+  gone quiet, never to evaluate how well anyone roleplays. Transparent signals
+  first (duration, turns, character-focused scenes, initiated actions, accepted
+  ideas, key outcomes, attribution uncertainty), then an explanatory skill;
+  trends and caveats, no scores, no rankings.
 - Consistency: new claims against effective canon, temporal and
   correction-aware; relationship labels, candidate explanations, review flags.
 - Fixtures for quiet-but-decisive contributions and cross-session conflicts.
@@ -228,7 +257,8 @@ produces a scoped, approved rebuild with old revisions still inspectable.
 decides whether they help or mislead.
 
 **Exit criteria.** A quiet player's decisive contribution stays visible; logistics
-talk does not dominate; conflicts cite exact claim IDs and are never resolved by
+talk does not dominate; reports contain no per-player scores or rankings and the
+group reads them as memory, not evaluation; conflicts cite exact claim IDs and are never resolved by
 assertion.
 
 ### Phase 7 — Cross-provider evaluation and routing
