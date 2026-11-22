@@ -95,8 +95,9 @@ term, other. Participants are never entries, and entries are never speakers.
 - Name cluster cards write an entry, its variants and the corrections in one
   action.
 - A variant that is also an ordinary word is marked `ambiguous`. The reviewer
-  sets the mark, and Historia proposes it when the spelling also occurs in
-  lowercase as ordinary text.
+  sets the mark; Historia proposes it when the misheard form is itself lowercase
+  (*marathon*). Separately, a lowercase occurrence of a capitalized variant
+  (*la sérine* for *Sérine*) is always treated as ambiguous, with no mark needed.
 
 **Suggestions are hypotheses, never content.** Suggestions are computed on
 demand by deterministic generators, each with a name and version:

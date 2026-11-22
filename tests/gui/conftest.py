@@ -64,4 +64,6 @@ def services(tmp_path: Path, tokens: TokenBox, dialogs: dict) -> AppServices:
         notify=lambda parent, title, text: dialogs["notes"].append((title, text)),
         ask_text=ask_text,
         ask_folder=lambda parent, title: dialogs["folder"],
+        ask_open_file=lambda parent, title: dialogs.get("file"),
+        glossary_mirror_root=tmp_path / "appdata" / "glossaries",  # never the real APPDATA
     )

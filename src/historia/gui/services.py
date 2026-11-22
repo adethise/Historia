@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from historia.capture.discord import DiscordService
 from historia.core.clock import Clock, SystemClock
@@ -35,11 +36,14 @@ class AppServices:
     worker_command: Callable[[], list[str]] = default_transcribe_command
     #: Audio output for review playback; may raise PlaybackUnavailable.
     audio_output: Callable[[], object] = default_audio_output
+    #: Where the per-user glossary mirror lives (None: %APPDATA%\Historia\glossaries).
+    glossary_mirror_root: Path | None = None
     #: Modal dialogs go through these so tests can answer them.
     confirm: Callable[[object, str, str], bool] | None = None
     notify: Callable[[object, str, str], None] | None = None
     ask_text: Callable[[object, str, str], str | None] | None = None
     ask_folder: Callable[[object, str], str | None] | None = None
+    ask_open_file: Callable[[object, str], str | None] | None = None
 
 
 def ui_confirm(services: AppServices, parent: object, title: str, text: str) -> bool:
@@ -75,3 +79,12 @@ def ui_ask_folder(services: AppServices, parent: object, title: str) -> str | No
     from PySide6.QtWidgets import QFileDialog
 
     return QFileDialog.getExistingDirectory(parent, title) or None  # type: ignore[arg-type]
+
+
+def ui_ask_open_file(services: AppServices, parent: object, title: str) -> str | None:
+    if services.ask_open_file is not None:
+        return services.ask_open_file(parent, title)
+    from PySide6.QtWidgets import QFileDialog
+
+    path, _ = QFileDialog.getOpenFileName(parent, title, "", "Glossary (*.jsonl)")  # type: ignore[arg-type]
+    return path or None

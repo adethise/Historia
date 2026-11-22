@@ -1,0 +1,166 @@
+"""Glossary and name review in the window (ADR 0010), offscreen.
+
+Guards: the glossary changing text by itself, characters becoming speakers, bulk
+fixes touching unticked speech, and glossary work lost after restoring a backup.
+"""
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from historia.gui.main_window import MainWindow
+from historia.playback.port import FakeOutput
+from historia.review.glossary import Glossary
+from tests.support.review import FIXTURE_SCRIPT, scripted_session
+
+
+@pytest.fixture
+def world(tmp_path: Path, services):
+    chronicle, vault = scripted_session(tmp_path, FIXTURE_SCRIPT)
+    out = FakeOutput()
+    services.audio_output = lambda: out
+    prefs = services.settings.load()
+    prefs.reviewer_name = "Ana"
+    services.settings.save(prefs)
+    return chronicle, vault, out
+
+
+def _open(qtbot, services, chronicle) -> MainWindow:
+    w = MainWindow(services)
+    qtbot.addWidget(w)
+    w.show()
+    w.open_chronicle(chronicle)
+    w.tabs.setCurrentWidget(w.review_page)
+    qtbot.waitUntil(lambda: w.review_page.model.rowCount() == len(FIXTURE_SCRIPT))
+    return w
+
+
+def _texts(page) -> list[str]:
+    return [x.text for x in page.review.lines()]
+
+
+def test_correcting_a_name_teaches_the_glossary_and_finds_the_others(
+    qtbot, services, world
+) -> None:
+    chronicle, vault, out = world
+    w = _open(qtbot, services, chronicle)
+    page = w.review_page
+    first = page.model.rows[0]
+    page.select_line(first.id)
+    page.editor.setPlainText("Seryn ouvre la porte du vaisseau")
+    page.save_text()
+    assert page.glossary_strip.isVisible() and "Seryn" in page.offer_label.text()
+    page.offer_kind.setCurrentText("character")
+    page.accept_offer(find=True)
+
+    g = page.glossary
+    entry = g.find_canonical("Seryn")
+    assert entry is not None and "serine" in entry.variants
+    origin = entry.variants["serine"].origin
+    assert origin["correction_id"] == page.review.state.applied[0]["id"]
+    assert origin["session_id"] == vault.id
+
+    dialog = page._dialog
+    rows = {
+        (dialog.table.items[r].found, r in dialog.table.checked_rows())
+        for r in range(dialog.table.rowCount())
+    }
+    assert rows == {("Sérine", True), ("sérine", False)}  # the amino acid stays unticked
+    dialog.table.play_row(0)
+    assert out.played  # each row can be heard
+    dialog.apply()
+    texts = _texts(page)
+    assert "Seryn et Tech Tina arrivent" in texts
+    assert "direction marathon avec Seryn" in texts
+    assert "la sérine est un acide aminé" in texts
+    w.close()
+
+    w2 = _open(qtbot, services, chronicle)  # restart: glossary and corrections persist
+    assert w2.review_page.glossary.find_canonical("Seryn") is not None
+    assert "Seryn et Tech Tina arrivent" in _texts(w2.review_page)
+    w2.close()
+
+
+def test_not_a_name_writes_nothing(qtbot, services, world) -> None:
+    chronicle, _, _ = world
+    w = _open(qtbot, services, chronicle)
+    page = w.review_page
+    line = next(x for x in page.model.rows if x.text.startswith("Tech nous"))
+    page.select_line(line.id)
+    page.editor.setPlainText("Tech Tina nous attend au hangar")
+    page.save_text()
+    assert page.glossary_strip.isVisible()
+    page.decline_offer()
+    assert not page.glossary_strip.isVisible() and page.glossary.revision == 0
+    w.close()
+
+
+def test_name_card_fixes_every_spelling_in_one_decision(qtbot, services, world) -> None:
+    chronicle, _, _ = world
+    w = _open(qtbot, services, chronicle)
+    page = w.review_page
+    dialog = page.open_names()
+    row = next(i for i, c in enumerate(dialog.clusters) if "Wugim" in c.spellings)
+    dialog.card_list.setCurrentRow(row)
+    dialog.canonical.setCurrentText("Vugim")
+    dialog.set_spelling("Vouguim", False)  # the reviewer hears something else there
+    dialog.apply()
+    texts = _texts(page)
+    assert "Vugim recule" in texts and "Vouguim tombe" in texts
+    entry = page.glossary.find_canonical("Vugim")
+    assert set(entry.variants) == {"wugim"}
+    assert page.glossary.is_rejected("Vouguim", entry.id)
+    w.close()
+
+
+def test_speaker_list_never_contains_glossary_names(qtbot, services, world) -> None:
+    chronicle, _, _ = world
+    w = _open(qtbot, services, chronicle)
+    page = w.review_page
+    page.glossary.add_entry("Seryn", "character", "Ana")
+    speakers = {page.speaker_combo.itemText(i) for i in range(page.speaker_combo.count())}
+    assert speakers == {"Alice", "Bob", "Cat"}
+    w.close()
+
+
+def test_glossary_dialog_rename_ambiguous_export_import(
+    qtbot, services, world, dialogs, tmp_path
+) -> None:
+    chronicle, _, _ = world
+    w = _open(qtbot, services, chronicle)
+    page = w.review_page
+    page.glossary.add_entry("Marata", "place", "Ana", variants=["marathon"])
+    dialog = page.open_glossary()
+    dialog.variants.setCurrentRow(0)
+    dialog.toggle_ambiguous()
+    assert page.glossary.find_canonical("Marata").variants["marathon"].ambiguous
+    dialogs["text"] = "Maràta"
+    dialog.rename()
+    assert page.glossary.find_canonical("Maràta") is not None
+    dialogs["folder"] = str(tmp_path)
+    dialog.export()
+    exported = next(tmp_path.glob("glossary-*.jsonl"))
+    dialogs["file"] = str(exported)
+    dialog.import_file()
+    assert "Nothing new" in dialog.status.text()
+    w.close()
+
+
+def test_restored_backup_reports_and_keeps_the_glossary(
+    qtbot, services, world, dialogs, tmp_path
+) -> None:
+    chronicle, _, _ = world
+    backup = tmp_path / "backup"
+    shutil.copytree(chronicle.root, backup)
+    w = _open(qtbot, services, chronicle)
+    w.review_page.glossary.add_entry("Seryn", "character", "Ana", variants=["Sérine"])
+    w.close()
+    shutil.rmtree(chronicle.root)
+    shutil.copytree(backup, chronicle.root)
+    w2 = _open(qtbot, services, chronicle)
+    assert any("restored" in text for _, text in dialogs["notes"])
+    assert w2.review_page.glossary.find_canonical("Seryn") is not None
+    assert "Suggestions (3)" in w2.review_page.suggestions_button.text()
+    w2.close()
+    assert Glossary(chronicle, services.clock, services.glossary_mirror_root).revision == 2

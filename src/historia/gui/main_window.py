@@ -9,7 +9,7 @@ from historia.gui.chronicle_page import ChroniclePage
 from historia.gui.discord_model import DiscordModel
 from historia.gui.record_page import RecordPage
 from historia.gui.review_page import ReviewPage
-from historia.gui.services import AppServices, ui_confirm
+from historia.gui.services import AppServices, ui_confirm, ui_notify
 from historia.gui.sessions_page import SessionsPage
 from historia.gui.wizard import SetupWizard
 from historia.storage.chronicle import Chronicle
@@ -82,6 +82,7 @@ class MainWindow(QMainWindow):
         self.record_page.set_chronicle(chronicle)
         self.sessions_page.set_chronicle(chronicle)
         self.review_page.set_chronicle(chronicle)
+        self._open_glossary(chronicle)
         pending = self.sessions_page.needs_recovery()
         if pending and ui_confirm(
             self.services,
@@ -91,6 +92,24 @@ class MainWindow(QMainWindow):
             "crash. Recover them now? Saved audio is verified and kept; nothing is deleted.",
         ):
             self.sessions_page.recover()
+
+    def _open_glossary(self, chronicle: Chronicle) -> None:
+        """Reconcile the Chronicle's glossary with the per-user copy (ADR 0010)."""
+        from historia.review.glossary import GlossaryError, open_glossary
+
+        try:
+            glossary, report = open_glossary(
+                chronicle, self.services.clock, self.services.glossary_mirror_root
+            )
+        except (GlossaryError, OSError) as e:
+            self.review_page.set_glossary(None)
+            self.statusBar().showMessage(f"Glossary unavailable: {e}")
+            return
+        self.review_page.set_glossary(glossary)
+        message = report.message()
+        if message:
+            self.statusBar().showMessage(message)
+            ui_notify(self.services, self, "Glossary", message)
 
     def switch_chronicle(self) -> None:
         if self.record_page.active:

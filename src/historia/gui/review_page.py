@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -36,6 +37,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from historia.gui.glossary_panel import GlossaryDialog
+from historia.gui.occurrences import NamesDialog, OccurrencesDialog
 from historia.gui.review_model import FILTERS, LinesModel
 from historia.gui.services import AppServices, ui_ask_text
 from historia.playback.player import Player, player_for
@@ -43,7 +46,10 @@ from historia.playback.port import PlaybackUnavailable
 from historia.review.base import BaseError
 from historia.review.effective import export_effective, raw_words
 from historia.review.fold import EXCLUDE_REASONS, EffectiveLine
+from historia.review.glossary import KINDS, Glossary, GlossaryError
+from historia.review.matching import changed_phrases, fold, looks_like_name
 from historia.review.session import ReviewError, ReviewSession, describe_event, open_review
+from historia.review.suggestions import known_variant_suggestions, occurrences
 from historia.storage.chronicle import Chronicle
 from historia.storage.vault import MANIFEST
 
@@ -74,6 +80,8 @@ class ReviewPage(QWidget):
         self._line_id: str | None = None
         self._word_index: int | None = None
         self._pending_bounds: tuple[int, int] | None = None
+        self.glossary: Glossary | None = None
+        self._offer: dict[str, Any] | None = None  # pending "add to glossary" offer
         self.model = LinesModel()
 
         root = QVBoxLayout(self)
@@ -94,9 +102,23 @@ class ReviewPage(QWidget):
         self.revision_label = QLabel("")
         top.addWidget(self.revision_label)
         top.addStretch()
+        self.names_button = QPushButton("Names…")
+        self.names_button.setToolTip("Name cards: fix every spelling of a name in one decision")
+        self.names_button.clicked.connect(self.open_names)
+        self.suggestions_button = QPushButton("Suggestions…")
+        self.suggestions_button.setToolTip("Known misheard names from the glossary")
+        self.suggestions_button.clicked.connect(self.open_suggestions)
+        self.glossary_button = QPushButton("Glossary…")
+        self.glossary_button.clicked.connect(self.open_glossary)
         self.export_button = QPushButton("Export corrected transcript")
         self.export_button.clicked.connect(self.export)
-        top.addWidget(self.export_button)
+        for b in (
+            self.names_button,
+            self.suggestions_button,
+            self.glossary_button,
+            self.export_button,
+        ):
+            top.addWidget(b)
         root.addLayout(top)
 
         filters = QHBoxLayout()
@@ -187,7 +209,29 @@ class ReviewPage(QWidget):
         row.addWidget(self.save_button)
         v.addLayout(row)
 
-        self.glossary_strip = QFrame()  # filled by the glossary offer (increment 6)
+        self.glossary_strip = QFrame()
+        self.glossary_strip.setFrameShape(QFrame.Shape.StyledPanel)
+        gv = QVBoxLayout(self.glossary_strip)
+        self.offer_label = QLabel("")
+        self.offer_label.setWordWrap(True)
+        gv.addWidget(self.offer_label)
+        grow = QHBoxLayout()
+        self.offer_kind = QComboBox()
+        self.offer_kind.addItems(KINDS)
+        grow.addWidget(self.offer_kind)
+        self.offer_ambiguous = QCheckBox("misheard form is also an ordinary word")
+        grow.addWidget(self.offer_ambiguous)
+        gv.addLayout(grow)
+        grow = QHBoxLayout()
+        self.offer_add = QPushButton("Add to glossary")
+        self.offer_add.clicked.connect(lambda: self.accept_offer(find=False))
+        self.offer_find = QPushButton("Add and find others")
+        self.offer_find.clicked.connect(lambda: self.accept_offer(find=True))
+        self.offer_no = QPushButton("Not a name")
+        self.offer_no.clicked.connect(self.decline_offer)
+        for b in (self.offer_add, self.offer_find, self.offer_no):
+            grow.addWidget(b)
+        gv.addLayout(grow)
         self.glossary_strip.setVisible(False)
         v.addWidget(self.glossary_strip)
 
@@ -361,6 +405,7 @@ class ReviewPage(QWidget):
         self.model.set_review(self.review)
         self._update_banner()
         self._update_revision()
+        self._update_suggestion_count()
         if self.model.rows:
             self.select_line(self.model.rows[0].id)
         self._set_status(
@@ -469,7 +514,9 @@ class ReviewPage(QWidget):
             self.revert_button,
         ):
             w.setEnabled(writable)
-        self.glossary_strip.setVisible(False)
+        if self._offer is None or line is None or self._offer["line_id"] != line.id:
+            self._offer = None
+            self.glossary_strip.setVisible(False)
         self._word_index = None
         if line is None:
             for label in (self.line_header, self.raw_label, self.words_label, self.bounds_label):
@@ -633,7 +680,178 @@ class ReviewPage(QWidget):
 
     def save_text(self) -> None:
         text = self.editor.toPlainText()
-        self._write(lambda r, line, a: r.correct_text(line.id, text, a, reason=self._reason()))
+        line = self.selected_line()
+        before = line.text if line else ""
+        event = self._write(lambda r, ln, a: r.correct_text(ln.id, text, a, reason=self._reason()))
+        if event and line is not None:
+            self._make_offer(line.id, before, event)
+
+    # -- glossary ------------------------------------------------------------------------
+
+    def set_glossary(self, glossary: Glossary | None) -> None:
+        self.glossary = glossary
+        self._update_suggestion_count()
+
+    def _make_offer(self, line_id: str, before: str, event: dict[str, Any]) -> None:
+        """After a text correction, offer to teach the glossary the name (ADR 0010)."""
+        if self.glossary is None or self.review is None:
+            return
+        g = self.glossary
+        for old, new in changed_phrases(before, event["after"]["text"]):
+            entry = g.find_canonical(new)
+            if entry is None and not looks_like_name(new):
+                continue
+            if entry is not None and fold(old) in entry.variants:
+                continue  # already known: nothing to learn
+            # A lowercase misheard form ("marathon") is probably also an ordinary word.
+            # Lowercase uses of a capitalized form ("la sérine" vs "Sérine") are always
+            # treated as ambiguous by the suggestion engine, so they need no mark here.
+            lower_elsewhere = not old[:1].isupper()
+            self._offer = {
+                "line_id": line_id,
+                "old": old,
+                "new": new,
+                "event": event,
+                "entry_id": entry.id if entry else None,
+            }
+            if entry is not None:
+                self.offer_label.setText(
+                    f"Add “{old}” to the glossary as a misheard form of <b>{entry.canonical}</b>?"
+                )
+                self.offer_kind.setCurrentText(entry.kind)
+                self.offer_kind.setEnabled(False)
+            else:
+                self.offer_label.setText(
+                    f"“<b>{new}</b>” looks like a name. Add it to the glossary, with “{old}” "
+                    "as a misheard form?"
+                )
+                self.offer_kind.setEnabled(True)
+            self.offer_ambiguous.setChecked(lower_elsewhere)
+            self.glossary_strip.setVisible(True)
+            return
+
+    def accept_offer(self, *, find: bool) -> None:
+        offer, g = self._offer, self.glossary
+        if offer is None or g is None or self.review is None:
+            return
+        author = self._author()
+        if author is None:
+            return
+        origin = {
+            "type": "correction",
+            "session_id": self.review.vault.id,
+            "correction_id": offer["event"]["id"],
+            "stt_run_id": self.review.stt_run_id,
+        }
+        ambiguous = self.offer_ambiguous.isChecked()
+        try:
+            if offer["entry_id"]:
+                entry_id = offer["entry_id"]
+                g.add_variant(entry_id, offer["old"], author, ambiguous=ambiguous, origin=origin)
+            else:
+                entry_id = g.add_entry(
+                    offer["new"],
+                    self.offer_kind.currentText(),
+                    author,
+                    variants=[offer["old"]],
+                    ambiguous={offer["old"]} if ambiguous else set(),
+                    origin=origin,
+                )
+        except GlossaryError as e:
+            self._set_status(f"Glossary not changed: {e}", error=True)
+            return
+        self._offer = None
+        self.glossary_strip.setVisible(False)
+        self._set_status(f"Glossary: {offer['new']} ← {offer['old']}.")
+        self._update_suggestion_count()
+        if find:
+            self.find_entry(entry_id, spellings=[offer["old"]])
+
+    def decline_offer(self) -> None:
+        self._offer = None
+        self.glossary_strip.setVisible(False)
+
+    def _update_suggestion_count(self) -> None:
+        n = 0
+        if self.glossary is not None and self.review is not None:
+            n = len(known_variant_suggestions(self.review, self.glossary))
+        self.suggestions_button.setText(f"Suggestions ({n})…" if n else "Suggestions…")
+        enabled = self.review is not None and self.glossary is not None
+        for b in (self.names_button, self.suggestions_button, self.glossary_button):
+            b.setEnabled(enabled if b is not self.glossary_button else self.glossary is not None)
+
+    def _after_bulk(self) -> None:
+        keep = self._line_id
+        self.model.refresh()
+        self._line_id = None
+        if keep and self.model.row_of(keep) is not None:
+            self.select_line(keep)
+        elif self.model.rows:
+            self.select_line(self.model.rows[0].id)
+        self._update_revision()
+        self._update_suggestion_count()
+
+    def play_line_id(self, line_id: str) -> None:
+        if self.review is None or not self._ensure_output():
+            return
+        line = self.review.state.lines.get(line_id)
+        if line is not None:
+            self._play_span(line.start_offset_ns, line.end_offset_ns, line.track_id)
+
+    def find_entry(self, entry_id: str, spellings: list[str] | None = None) -> QDialog | None:
+        if self.review is None or self.glossary is None:
+            return None
+        entry = self.glossary.entries.get(entry_id)
+        if entry is None:
+            return None
+        items = occurrences(self.review, self.glossary, entry, spellings=spellings)
+        dialog = OccurrencesDialog(
+            self.review,
+            items,
+            f"Occurrences: {entry.canonical}",
+            self._author,
+            self.play_line_id,
+            self,
+        )
+        dialog.applied.connect(self._after_bulk)
+        dialog.show()
+        self._dialog = dialog
+        return dialog
+
+    def open_suggestions(self) -> QDialog | None:
+        if self.review is None or self.glossary is None:
+            return None
+        items = known_variant_suggestions(self.review, self.glossary)
+        dialog = OccurrencesDialog(
+            self.review,
+            items,
+            "Suggestions from the glossary",
+            self._author,
+            self.play_line_id,
+            self,
+        )
+        dialog.applied.connect(self._after_bulk)
+        dialog.show()
+        self._dialog = dialog
+        return dialog
+
+    def open_names(self) -> QDialog | None:
+        if self.review is None or self.glossary is None:
+            return None
+        dialog = NamesDialog(self.review, self.glossary, self._author, self.play_line_id, self)
+        dialog.applied.connect(self._after_bulk)
+        dialog.show()
+        self._dialog = dialog
+        return dialog
+
+    def open_glossary(self) -> QDialog | None:
+        if self.glossary is None:
+            return None
+        dialog = GlossaryDialog(self.services, self.glossary, self._author, self)
+        dialog.find_requested.connect(lambda eid: self.find_entry(eid))
+        dialog.show()
+        self._dialog = dialog
+        return dialog
 
     def cancel_edit(self) -> None:
         line = self.selected_line()
