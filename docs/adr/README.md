@@ -15,6 +15,9 @@ An accepted ADR is not rewritten; a later ADR supersedes it and both are marked.
 | 0006 | [Operator surface (PySide6), Chronicles, and bot-token storage](0006-operator-surface-chronicles.md) | Accepted |
 | 0007 | [GPU-only transcription by default; NVIDIA libraries as an extra](0007-gpu-only-transcription.md) | Accepted |
 | 0008 | [Transcript lines split at pauses; tuning from the first real session](0008-transcript-lines-and-real-session-tuning.md) | Accepted |
+| 0009 | [Review overlay: frozen review base and append-only corrections](0009-review-overlay.md) | Accepted |
+| 0010 | [Campaign glossary, suggestions, and glossary use in STT](0010-glossary-and-suggestions.md) | Accepted |
+| 0011 | [Playback of source spans for review](0011-review-playback.md) | Accepted |
 
 ## Decisions Phase 1 must record
 

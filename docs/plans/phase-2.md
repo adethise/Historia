@@ -1,0 +1,273 @@
+# Phase 2 plan — review and correction
+
+Status: approved by the user on 2026-11-22, with two additions, both reflected
+below:
+- **The corrected transcript is the reference.** Later information extraction
+  (Phase 3+) reads the Phase 2 effective transcript. Keeping the Phase 1 output
+  is acceptable but not a requirement (ADR 0009).
+- **Review knowledge must be durable.** If a review updates the glossary, that
+  glossary must still be usable after restoring an earlier backup and
+  transcribing the same session again (ADR 0010: a Chronicle-level glossary
+  with a per-user mirror, union reconcile on open, and export/import).
+
+## Context
+
+Phase 1 is merged. One real session exists (Kingmaker, 4 h 37 min, 5 speakers,
+French, 7,103 transcript lines). Phase 2 (`docs/roadmap.md`) makes transcripts
+trustworthy:
+- hear the source of any line;
+- correct text, speakers, bounds and names in an append-only overlay;
+- build the campaign glossary while reviewing;
+- export and delete with a preview.
+
+The design study `docs/plans/phase-2-design.md` explored and criticized the
+options against the real session and a pilot on its audio. Its findings that
+shape this plan:
+- Names are the main error, and **Whisper is confident when it is wrong on
+  them**, so confidence flags can't be the main error finder.
+- **Name cluster cards** with reviewed bulk correction cover the measured errors
+  with a few decisions.
+- **Glossary use in STT is unproven.** `initial_prompt` would affect only the
+  first 30 s of each window under our settings, and `hotwords` changed half of
+  the control lines in the pilot. It is opt-in, comparative and measured, and
+  never the default.
+- **Corrections attach to a frozen review base** (ADR 0009), so re-exports and
+  re-runs can't orphan them.
+- **The review produces the reference data** that STT experiments are measured
+  against (`historia eval`).
+
+Decisions: ADR 0009 (overlay), 0010 (glossary and suggestions), 0011 (playback).
+
+## Architecture
+
+New packages, keeping the Phase 1 layering (core logic has no Qt imports;
+adapters are behind ports):
+
+```text
+src/historia/
+├── review/
+│   ├── base.py         # create/open the frozen base (corrections/base.json, lines.jsonl)
+│   ├── journal.py      # correction events: append, read, validate
+│   ├── fold.py         # effective transcript at revision n; conflicts reported
+│   ├── effective.py    # effective.jsonl / effective.md / effective.json export
+│   ├── glossary.py     # Chronicle glossary journal + fold
+│   ├── matching.py     # folding, French phonetic key, edit distance, tokens
+│   ├── suggestions.py  # known-variant, name clusters, occurrence lists, alt readings
+│   ├── flags.py        # bleed pairs, low-confidence words, long lines, audit sample
+│   └── manage.py       # export/deletion planning (preview) and execution
+├── playback/
+│   ├── decode.py       # span → 48 kHz mono (one track or mixed)
+│   ├── port.py         # AudioOutput protocol
+│   └── sd_output.py    # sounddevice adapter
+├── evaluation/metrics.py, harness.py   # WER/CER/names/damage/effort; `historia eval`
+└── gui/review_page.py, review_model.py, glossary_panel.py, occurrences.py, manage_dialog.py
+```
+
+New dependency: `sounddevice` (ADR 0011). Nothing else.
+
+## Increments
+
+Each increment names the failure mode it guards against, the test that proves
+it, and ends with `uv run pytest` passing and a commit. A **raw-evidence guard**
+helper (`tests/support/evidence.py`) hashes every chunk, `run.json`, raw window,
+run `segments.jsonl` and base file. Every review test asserts the hashes are
+unchanged.
+
+1. **Review base and correction journal** (`review/base.py`, `journal.py`,
+   `fold.py`).
+   - Freeze the line projection on the first correction; events `text`,
+     `speaker`, `bounds`, `exclude`, `unclear`, `reviewed`, `dismiss`; revert;
+     the review lock.
+   - *Guards against:* a correction rewriting raw output; a re-export or new run
+     moving a correction to the wrong line; two writers interleaving;
+     misapplying an event whose `before` doesn't match.
+   - *Tests:*
+     - raw-evidence guard;
+     - re-export with a different split rule, then the effective transcript is
+       unchanged;
+     - a mismatched `before` is reported, not applied;
+     - revision *n* is rebuilt exactly after supersede and revert;
+     - a torn last line is ignored and reported;
+     - a second lock holder is refused;
+     - a speaker change keeps the source track;
+     - a speaker that isn't a participant is rejected.
+2. **Split** (a line into two at a word boundary) **and bounds** (nudge, snap to
+   words), with source chunk spans re-cut.
+   - *Guards against:* a corrected line pointing at audio it doesn't cover.
+   - *Tests:* the children's chunk spans cover exactly their bounds (property
+     test with hypothesis); bounds are limited to the track's recorded span.
+3. **Effective export and CLI.**
+   - `effective.jsonl`, `effective.md`, `effective.json`;
+   - `historia review export|history|status <session>`.
+   - *Guards against:* an export that silently drops raw access or misstates its
+     revision.
+   - *Tests:*
+     - golden files from a synthetic session;
+     - every effective line carries its base line, STT segment, raw pointer and
+       correction IDs;
+     - excluded lines are absent and counted;
+     - `transcript/segments.jsonl` and `transcript.md` are untouched.
+4. **Playback core** (`playback/`).
+   - Decode a span from chunks at 48 kHz (one track or mixed); the `AudioOutput`
+     port; the `sounddevice` adapter; a fake output.
+   - *Guards against:* playing the wrong part of the track (a misattribution
+     risk during review).
+   - *Tests:*
+     - synthetic chunks with clicks at known samples land within 20 ms,
+       including across a chunk boundary and a gap;
+     - a mix contains both tracks;
+     - no device gives a visible error, not a crash.
+   - Manual: play a real line.
+5. **Review page, part 1.**
+   - Session picker; line table over 7k rows; filters; detail panel with raw
+     and effective text, word chips and play; edit text, speaker, bounds,
+     split, exclude, unclear, reviewed; history with revert; keyboard flow;
+     reviewer name in settings.
+   - *Guards against:* the UI showing an effective state that differs from the
+     journal; losing corrections on restart.
+   - *Tests (pytest-qt, offscreen, fake output):*
+     - correct, close, reopen, and the same effective text and history appear;
+     - Space plays the selected line's exact span;
+     - revert creates a new revision;
+     - raw-evidence guard.
+6. **Glossary** (`review/glossary.py`, `glossary_panel.py`).
+   - Chronicle journal; an inline "add to glossary / find others / not a name"
+     strip after a text correction; a glossary panel to rename, retire, and
+     mark variants ambiguous.
+   - Rejected spellings ("not a name", "not this name") are recorded as
+     glossary events, not session events.
+   - **Durability:**
+     - every event is written to the Chronicle's `glossary/glossary.jsonl`
+       *and* to the per-user mirror
+       `%APPDATA%\Historia\glossaries\<chronicle_id>\glossary.jsonl`;
+     - opening a Chronicle reconciles both copies by union of event IDs and
+       reports what was restored;
+     - export to a file and import (union, with a preview).
+   - *Guards against:* the glossary rewriting text by itself; characters
+     becoming speakers; **losing review knowledge when a backup is restored**.
+   - *Tests:*
+     - Sérine → Seryn adds an entry with the variant in one flow, and no other
+       line changes;
+     - restart keeps the glossary;
+     - the speaker selector never lists glossary entries;
+     - **backup scenario**:
+       1. copy the Chronicle;
+       2. review and grow the glossary;
+       3. restore the older copy;
+       4. reopen: the glossary is restored from the mirror, with a report;
+       5. transcribe the same session again (fake STT): known-variant
+          suggestions appear and rejected spellings stay rejected;
+     - reconciling twice adds nothing; an import preview lists the new events
+       only;
+     - a torn last line in one copy is repaired from the other.
+7. **Suggestions and bulk correction** (`matching.py`, `suggestions.py`,
+   `occurrences.py`).
+   - Known-variant suggestions; the occurrence list with tick defaults (exact
+     ticked, ambiguous and similar unticked); batch apply and undo; name
+     cluster cards.
+   - *Guards against:* bulk correction modifying unrelated speech; ambiguity
+     turned into assertion.
+   - *Tests* (synthetic fixtures in `tests/fixtures/review/`):
+     - *sérine* the word is never suggested as Seryn;
+     - *marathon* used literally stays unticked;
+     - *Maratha* is ticked;
+     - *Tech Tina* versus *Tech* alone;
+     - English and sci-fi terms are untouched;
+     - only the ticked token in each line changes;
+     - batch undo restores the exact previous text;
+     - dismissals survive a restart.
+   - Measured on a copy of the real session (local only): cluster precision.
+8. **Flags, triage queue, audit sample.**
+   - Bleed pairs; low-confidence content words; very long lines; a queue with
+     open counts; a random audit sample (seeded and stored, so it is
+     reproducible).
+   - *Guards against:* bleed or a voice that isn't a participant staying
+     attributed to the wrong person unnoticed.
+   - *Tests:* a synthetic bleed pair is flagged, and "mark bleed" excludes it
+     from effective exports while keeping it in raw; the audit sample is stable
+     across restarts and spread over speakers.
+9. **Evaluation harness** (`evaluation/`, `historia eval`).
+   - Metrics (WER, CER with accents kept, name precision and recall from
+     alignment, speaker and bounds rates, damage rate, effort);
+   - baseline report from a session's journal;
+   - re-decoding the reviewed spans' windows under an experimental
+     configuration;
+   - results appended to `<Chronicle>/evaluation/runs.jsonl`, failures
+     included.
+   - *Guards against:* adopting an STT change on intuition.
+   - *Tests:*
+     - metric unit tests with hand-computed values;
+     - a name inserted into ordinary speech lowers precision;
+     - a failed experiment is still journaled;
+     - a slow test with the tiny model on SAPI English fixtures.
+10. **Glossary-assisted comparative run** (opt-in).
+    - `historia transcribe --glossary-hotwords` writes a separate run. Its
+      `run.json` records the glossary revision, the hotword string, its token
+      count and any truncation, and that `initial_prompt` is unused.
+    - The review page shows aligned disagreements as alternative readings.
+    - *Guards against:* a glossary run replacing evidence or claiming an effect
+      it didn't have.
+    - *Tests:*
+      - the base and its corrections are untouched by a new run;
+      - truncation over 223 tokens is recorded;
+      - alternative readings are never pre-selected;
+      - accepting one records `origin.stt_run_id`.
+11. **Export and deletion with preview** (`review/manage.py`,
+    `manage_dialog.py`).
+    - Zip export (effective, raw, review records, audio) with a file list.
+    - Delete derived artifacts, a run that isn't the base, or a session. Each
+      shows a preview, requires typing the title for evidence, and is logged in
+      `deletions.jsonl` (no content).
+    - *Guards against:* deleting more than previewed; deleting the base run out
+      from under corrections.
+    - *Tests:*
+      - execution refuses if the file listing changed after the preview;
+      - the base run can't be deleted while corrections exist;
+      - only the previewed files are gone;
+      - the log holds counts and no text.
+12. **Deleting one participant from a session** (the one sanctioned rewrite;
+    last because it is the most dangerous).
+    - *Guards against:* destroying other participants' evidence.
+    - *Tests:*
+      - every other participant's chunks, raw windows and segment records are
+        byte-identical afterwards;
+      - the redacted run is marked;
+      - a crash midway leaves a state that resumes or reports and never
+        half-deletes silently (fault injection, as in Phase 1).
+13. **Documentation and a dry run on the real session.**
+    - Operator guide (review, glossary, export, deletion), `architecture.md`
+      layout, CLAUDE.md project state, ADRs moved to Accepted.
+    - Open a *copy* of the real session in the app, play lines, correct a few
+      names, restart, and export. Report timings and anything that breaks.
+14. **Human checkpoint.** Reviewers correct the real Phase 1 session(s): name
+    clusters, flags, the audit sample. Then:
+    - `historia eval` reports the baseline;
+    - the first experiments (hotwords comparative run, `large-v3-turbo`) are
+      measured against the reviewed gold, and their results decide ADR 0010's
+      open question.
+
+## Verification
+
+- `uv run pytest`, `uv run pytest -m slow`, `npm test --prefix sidecar`: exact
+  counts reported per increment.
+- The raw-evidence guard passes in every review, glossary, suggestion and export
+  test.
+- Manual, by the developer: the increment 13 dry run on a copy of the real
+  session.
+- Exit criteria (roadmap):
+  - real sessions are corrected for names and speakers;
+  - re-exports reflect the corrections;
+  - raw segments are intact and linked (hash check plus links in
+    `effective.jsonl`);
+  - the glossary was built from the correction flow (every variant's `origin`
+    points at a correction or batch);
+  - the glossary survives restoring an earlier backup and is reused when the
+    same session is transcribed again.
+
+## Out of scope (see the design study §6)
+
+- LLM suggestions (Phase 3 or later); forced alignment; in-track diarization.
+- Rebasing corrections onto a new run; a SQLite index; waveform editing;
+  playback speed control.
+- Typographic normalization; making any STT glossary use the default before the
+  harness shows a gain.

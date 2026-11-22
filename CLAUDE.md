@@ -57,14 +57,17 @@ plan's "Checkpoint outcome". Phase 2 has not started.
     (`docs/gate-test.md` covers them).
   - Names are often misheard; the glossary is Phase 2 scope.
 
-## Starting Phase 2
+## Phase 2 in progress (branch `phase-2`)
 
-1. Write `docs/plans/phase-2.md`: the implementation plan for Phase 2 in
-   `docs/roadmap.md`, ordered as small verifiable increments, each naming the
-   evidence-loss or misattribution failure mode it guards against and its test.
-   Present the plan to the user before implementing.
-2. Record any durable choice (review shell, playback, overlay format, index) in
-   an ADR.
+- Design study: `docs/plans/phase-2-design.md`. Plan, approved 2026-11-22:
+  `docs/plans/phase-2.md`. Decisions: ADRs 0009 (review overlay), 0010
+  (glossary and suggestions), 0011 (playback).
+- The corrected (effective) transcript is the reference for Phase 3+.
+- Glossary knowledge must survive restoring an earlier backup (ADR 0010: per-user
+  mirror, union reconcile).
+- Glossary use inside STT stays opt-in and measured: `initial_prompt` only
+  reaches the first 30 s of each window under our settings, and `hotwords` is
+  truncated at 223 tokens.
 
 ## Current phase: Phase 2 — review and correction
 
