@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from historia.review.glossary import KINDS, Glossary, GlossaryError
+from historia.review.glossary import Glossary, GlossaryError
 from historia.review.session import ReviewError, ReviewSession
 from historia.review.suggestions import (
     SIMILAR,
@@ -270,10 +270,6 @@ class NamesDialog(QDialog):
         self.canonical.setEditable(True)
         self.canonical.currentTextChanged.connect(self._retarget)
         row.addWidget(self.canonical, 1)
-        row.addWidget(QLabel("Kind"))
-        self.kind = QComboBox()
-        self.kind.addItems(KINDS)
-        row.addWidget(self.kind)
         cv.addLayout(row)
         cv.addWidget(QLabel("Spellings (untick one that is not this name):"))
         self.spelling_list = QListWidget()
@@ -348,8 +344,6 @@ class NamesDialog(QDialog):
             )
         )
         self.canonical.setCurrentText(suggested)
-        if c.entry_id and c.entry_id in self.glossary.entries:
-            self.kind.setCurrentText(self.glossary.entries[c.entry_id].kind)
         self.spelling_list.blockSignals(True)
         self.spelling_list.clear()
         for spelling, n in c.spellings.most_common():
@@ -417,7 +411,6 @@ class NamesDialog(QDialog):
                 self.glossary,
                 c,
                 canonical,
-                self.kind.currentText(),
                 chosen,
                 author,
                 ambiguous=ambiguous,

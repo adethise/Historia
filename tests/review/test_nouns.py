@@ -66,10 +66,10 @@ def test_a_name_heard_as_two_words_is_fixed_as_a_whole(tmp_path: Path) -> None:
     before = evidence_hashes(vault)
     with ReviewSession(vault, FakeClock()) as r:
         vugim = _card(name_clusters(r, g), "Vugim")
-        apply_cluster(r, g, vugim, "Vugim", "character", vugim.occurrences, ME)
+        apply_cluster(r, g, vugim, "Vugim", vugim.occurrences, ME)
         card = _card(name_clusters(r, g), "guip")
         assert card.suggested_canonical(g) == "Vugim"  # sounds like it, with "vous"
-        apply_cluster(r, g, card, "Vugim", "character", card.occurrences, ME)
+        apply_cluster(r, g, card, "Vugim", card.occurrences, ME)
         texts = [x.text for x in r.lines()]
         assert "on retourne voir Vugim demain" in texts
         assert "on parle à Vugim et à Vugim" in texts
@@ -81,7 +81,7 @@ def test_a_name_heard_as_two_words_is_fixed_as_a_whole(tmp_path: Path) -> None:
 def test_similar_two_word_reading_is_offered_unticked(tmp_path: Path) -> None:
     chronicle, vault = scripted_session(tmp_path, [("Alice", "on dort chez vous guipe ce soir")])
     g, _ = open_glossary(chronicle, FakeClock(), tmp_path / "appdata")
-    eid = g.add_entry("Vugim", "place", ME, variants=["vous guip"])
+    eid = g.add_entry("Vugim", ME, variants=["vous guip"])
     with ReviewSession(vault, FakeClock(), write=False) as r:
         found = occurrences(r, g, g.entries[eid])
     (o,) = [o for o in found if o.generator == SIMILAR]

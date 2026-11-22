@@ -206,7 +206,7 @@ every line.
 speech-to-text did not know (no French or English dictionary has them), grouped
 when they sound alike: *Vugim, Wugim, Vouguim, guim…* on one card. For each card:
 - double-click a row (or Space) to hear it;
-- type or pick the right spelling, and choose a kind;
+- type or pick the right spelling;
 - untick the rows that are something else;
 - **Apply this spelling**: the glossary learns the name and its misheard forms,
   and every ticked row is corrected. If the spelling heard was already right,

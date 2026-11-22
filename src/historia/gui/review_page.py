@@ -51,7 +51,7 @@ from historia.review.base import BaseError
 from historia.review.effective import export_effective, raw_words
 from historia.review.flags import create_audit_sample, flags, load_audit_sample
 from historia.review.fold import EXCLUDE_REASONS, EffectiveLine
-from historia.review.glossary import KINDS, Glossary, GlossaryError
+from historia.review.glossary import Glossary, GlossaryError
 from historia.review.matching import changed_phrases, fold, looks_like_name, tokens
 from historia.review.session import ReviewError, ReviewSession, describe_event, open_review
 from historia.review.suggestions import (
@@ -267,9 +267,6 @@ class ReviewPage(QWidget):
         self.offer_label.setWordWrap(True)
         gv.addWidget(self.offer_label)
         grow = QHBoxLayout()
-        self.offer_kind = QComboBox()
-        self.offer_kind.addItems(KINDS)
-        grow.addWidget(self.offer_kind)
         self.offer_ambiguous = QCheckBox("misheard form is also an ordinary word")
         grow.addWidget(self.offer_ambiguous)
         gv.addLayout(grow)
@@ -859,14 +856,11 @@ class ReviewPage(QWidget):
                     f"Add “{html.escape(old)}” to the glossary as a misheard form of "
                     f"<b>{html.escape(entry.canonical)}</b>?"
                 )
-                self.offer_kind.setCurrentText(entry.kind)
-                self.offer_kind.setEnabled(False)
             else:
                 self.offer_label.setText(
                     f"“<b>{html.escape(new)}</b>” looks like a name. Add it to the glossary, "
                     f"with “{html.escape(old)}” as a misheard form?"
                 )
-                self.offer_kind.setEnabled(True)
             self.offer_ambiguous.setChecked(lower_elsewhere)
             self.glossary_strip.setVisible(True)
             return
@@ -892,7 +886,6 @@ class ReviewPage(QWidget):
             else:
                 entry_id = g.add_entry(
                     offer["new"],
-                    self.offer_kind.currentText(),
                     author,
                     variants=[offer["old"]],
                     ambiguous={offer["old"]} if ambiguous else set(),

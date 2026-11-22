@@ -468,7 +468,6 @@ def apply_cluster(
     glossary: Glossary,
     cluster: Cluster,
     canonical: str,
-    kind: str,
     chosen: list[Occurrence],
     author: str,
     *,
@@ -500,7 +499,7 @@ def apply_cluster(
     entry = glossary.find_canonical(canonical)
     if entry is None:
         entry_id = glossary.add_entry(
-            canonical, kind, author, variants=variants, ambiguous=amb, origin=origin
+            canonical, author, variants=variants, ambiguous=amb, origin=origin
         )
     else:
         entry_id = entry.id

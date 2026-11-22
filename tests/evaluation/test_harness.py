@@ -48,7 +48,7 @@ class EchoStt:
 def reviewed(tmp_path: Path):
     chronicle, vault = scripted_session(tmp_path, FIXTURE_SCRIPT)
     glossary = Glossary(chronicle, FakeClock(), tmp_path / "appdata")
-    glossary.add_entry("Seryn", "character", ME, variants=["Sérine"])
+    glossary.add_entry("Seryn", ME, variants=["Sérine"])
     with ReviewSession(vault, FakeClock()) as r:
         lines = r.lines()
         r.correct_text(lines[0].id, "Seryn ouvre la porte du vaisseau", ME)
@@ -149,7 +149,7 @@ def test_real_model_experiment_records_hotword_guidance(tmp_path: Path) -> None:
         == "completed"
     )
     glossary = Glossary(chronicle, FakeClock(), tmp_path / "appdata")
-    glossary.add_entry("Smaug", "character", ME)
+    glossary.add_entry("Smaug", ME)
     with ReviewSession(s.vault, FakeClock()) as r:
         line = r.lines()[0]
         r.correct_text(line.id, "The dragon sleeps beneath the mountain.", ME)  # may be a no-op

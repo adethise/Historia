@@ -57,7 +57,7 @@ def test_fixture_session_has_one_line_per_script_line(world) -> None:
 
 def test_known_variant_ticks_the_name_but_not_the_ordinary_word(world) -> None:
     _, vault, g = world
-    eid = g.add_entry("Seryn", "character", ME, variants=["Sérine"])
+    eid = g.add_entry("Seryn", ME, variants=["Sérine"])
     with ReviewSession(vault, FakeClock()) as r:
         occ = occurrences(r, g, g.entries[eid])
         by_text = {(r.line(o.line_id).text, o.found): o for o in occ}
@@ -75,9 +75,7 @@ def test_known_variant_ticks_the_name_but_not_the_ordinary_word(world) -> None:
 
 def test_ambiguous_variant_marathon_stays_unticked(world) -> None:
     _, vault, g = world
-    eid = g.add_entry(
-        "Marata", "place", ME, variants=["Maratha", "marathon"], ambiguous={"marathon"}
-    )
+    eid = g.add_entry("Marata", ME, variants=["Maratha", "marathon"], ambiguous={"marathon"})
     with ReviewSession(vault, FakeClock()) as r:
         occ = occurrences(r, g, g.entries[eid])
         ticked = {o.found for o in occ if o.preselected}
@@ -88,7 +86,7 @@ def test_ambiguous_variant_marathon_stays_unticked(world) -> None:
 
 def test_tech_tina_short_form_is_offered_but_never_inside_the_full_name(world) -> None:
     _, vault, g = world
-    eid = g.add_entry("Tech Tina", "character", ME, variants=["Tech"], ambiguous={"Tech"})
+    eid = g.add_entry("Tech Tina", ME, variants=["Tech"], ambiguous={"Tech"})
     with ReviewSession(vault, FakeClock()) as r:
         occ = occurrences(r, g, g.entries[eid])
         assert [(r.line(o.line_id).text, o.found, o.preselected) for o in occ] == [
@@ -102,7 +100,7 @@ def test_tech_tina_short_form_is_offered_but_never_inside_the_full_name(world) -
 def test_english_and_scifi_terms_are_never_touched(world) -> None:
     _, vault, g = world
     for name, variants in (("Seryn", ["Sérine"]), ("Marata", ["Maratha"]), ("Tech Tina", [])):
-        g.add_entry(name, "character", ME, variants=variants)
+        g.add_entry(name, ME, variants=variants)
     with ReviewSession(vault, FakeClock()) as r:
         scifi = next(x for x in r.lines() if "hyperespace" in x.text)
         for entry in g.active_entries():
@@ -111,7 +109,7 @@ def test_english_and_scifi_terms_are_never_touched(world) -> None:
 
 def test_bulk_apply_changes_only_ticked_tokens_and_undoes_exactly(world) -> None:
     _, vault, g = world
-    eid = g.add_entry("Seryn", "character", ME, variants=["Sérine"])
+    eid = g.add_entry("Seryn", ME, variants=["Sérine"])
     evidence = evidence_hashes(vault)
     with ReviewSession(vault, FakeClock()) as r:
         before = _texts(r)
@@ -134,7 +132,7 @@ def test_bulk_apply_changes_only_ticked_tokens_and_undoes_exactly(world) -> None
 
 def test_stale_occurrence_list_is_refused(world) -> None:
     _, vault, g = world
-    eid = g.add_entry("Seryn", "character", ME, variants=["Sérine"])
+    eid = g.add_entry("Seryn", ME, variants=["Sérine"])
     with ReviewSession(vault, FakeClock()) as r:
         occ = [o for o in occurrences(r, g, g.entries[eid]) if o.preselected]
         r.correct_text(occ[0].line_id, "quelque chose de différent", ME)
@@ -145,7 +143,7 @@ def test_stale_occurrence_list_is_refused(world) -> None:
 
 def test_dismissed_suggestion_stays_dismissed_after_restart(world) -> None:
     _, vault, g = world
-    eid = g.add_entry("Seryn", "character", ME, variants=["Sérine"])
+    eid = g.add_entry("Seryn", ME, variants=["Sérine"])
     with ReviewSession(vault, FakeClock()) as r:
         first = known_variant_suggestions(r, g)[0]
         r.dismiss(first.key, ME)
@@ -171,7 +169,6 @@ def test_name_cluster_groups_spellings_and_one_decision_fixes_them(world) -> Non
             g,
             family,
             "Vugim",
-            "character",
             [o for o in family.occurrences if o.preselected],
             ME,
         )
@@ -194,7 +191,7 @@ def test_unticked_spelling_is_recorded_as_not_this_name(world) -> None:
     with ReviewSession(vault, FakeClock()) as r:
         serine = next(c for c in name_clusters(r, g) if "Sérine" in c.spellings)
         chosen = [o for o in serine.occurrences if o.found in ("Sérine", "Seryn")]
-        entry_id, _ = apply_cluster(r, g, serine, "Seryn", "character", chosen, ME)
+        entry_id, _ = apply_cluster(r, g, serine, "Seryn", chosen, ME)
         assert g.is_rejected("sérine", entry_id) is False  # same folded form as a kept one
         assert "sérine" in {x.text.split()[1] for x in r.lines() if "acide" in x.text}
 
@@ -223,7 +220,6 @@ def test_glossary_survives_backup_restore_and_retranscription(tmp_path: Path) ->
         r.correct_text(line.id, "Seryn ouvre la porte du vaisseau", ME)
         g.add_entry(
             "Seryn",
-            "character",
             ME,
             variants=["Sérine"],
             origin={"type": "correction", "session_id": vault.id},
@@ -234,7 +230,6 @@ def test_glossary_survives_backup_restore_and_retranscription(tmp_path: Path) ->
             g,
             family,
             "Vugim",
-            "character",
             [o for o in family.occurrences if o.found != "Vouguim"],
             ME,
         )

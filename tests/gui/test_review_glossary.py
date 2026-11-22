@@ -51,7 +51,6 @@ def test_correcting_a_name_teaches_the_glossary_and_finds_the_others(
     page.editor.setPlainText("Seryn ouvre la porte du vaisseau")
     page.save_text()
     assert page.glossary_strip.isVisible() and "Seryn" in page.offer_label.text()
-    page.offer_kind.setCurrentText("character")
     page.accept_offer(find=True)
 
     g = page.glossary
@@ -118,7 +117,7 @@ def test_speaker_list_never_contains_glossary_names(qtbot, services, world) -> N
     chronicle, _, _ = world
     w = _open(qtbot, services, chronicle)
     page = w.review_page
-    page.glossary.add_entry("Seryn", "character", "Ana")
+    page.glossary.add_entry("Seryn", "Ana")
     speakers = {page.speaker_combo.itemText(i) for i in range(page.speaker_combo.count())}
     assert speakers == {"Alice", "Bob", "Cat"}
     w.close()
@@ -130,7 +129,7 @@ def test_glossary_dialog_rename_ambiguous_export_import(
     chronicle, _, _ = world
     w = _open(qtbot, services, chronicle)
     page = w.review_page
-    page.glossary.add_entry("Marata", "place", "Ana", variants=["marathon"])
+    page.glossary.add_entry("Marata", "Ana", variants=["marathon"])
     dialog = page.open_glossary()
     dialog.variants.setCurrentRow(0)
     dialog.toggle_ambiguous()
@@ -154,7 +153,7 @@ def test_restored_backup_reports_and_keeps_the_glossary(
     backup = tmp_path / "backup"
     shutil.copytree(chronicle.root, backup)
     w = _open(qtbot, services, chronicle)
-    w.review_page.glossary.add_entry("Seryn", "character", "Ana", variants=["Sérine"])
+    w.review_page.glossary.add_entry("Seryn", "Ana", variants=["Sérine"])
     w.close()
     shutil.rmtree(chronicle.root)
     shutil.copytree(backup, chronicle.root)
@@ -240,7 +239,7 @@ def test_name_card_shows_and_fixes_a_name_heard_as_two_words(qtbot, services, tm
     w.open_chronicle(chronicle)
     page = w.review_page
     qtbot.waitUntil(lambda: page.model.rowCount() == 2)
-    page.glossary.add_entry("Vugim", "place", "Ana")
+    page.glossary.add_entry("Vugim", "Ana")
     dialog = page.open_names()
     row = next(i for i, c in enumerate(dialog.clusters) if "guip" in c.spellings)
     dialog.card_list.setCurrentRow(row)

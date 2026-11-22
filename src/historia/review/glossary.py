@@ -19,7 +19,9 @@ glossary revision they used.
 
 Event types::
 
-    entry_created      {entry_id, canonical, kind, note}
+    entry_created      {entry_id, canonical, note}
+                       (older events also carry ``kind``; it is ignored, see
+                       ADR 0010: a category describes an entity, not a spelling)
     entry_renamed      {entry_id, canonical}
     entry_retired      {entry_id}
     entry_restored     {entry_id}
@@ -51,7 +53,6 @@ from historia.storage.lock import SessionLock
 GLOSSARY_DIR = "glossary"
 GLOSSARY_FILE = "glossary.jsonl"
 SCHEMA_VERSION = 1
-KINDS = ("character", "place", "organization", "creature", "item", "term", "other")
 LOCK_TIMEOUT_S = 3.0
 
 
@@ -76,7 +77,6 @@ class Variant:
 class Entry:
     id: str
     canonical: str
-    kind: str
     note: str
     origin: dict[str, Any]
     retired: bool = False
@@ -177,7 +177,6 @@ class Glossary:
             self.entries[e["entry_id"]] = Entry(
                 e["entry_id"],
                 e["canonical"],
-                e.get("kind", "other"),
                 e.get("note", ""),
                 e.get("origin", {}),
             )
@@ -284,8 +283,6 @@ class Glossary:
         if t == "entry_created":
             if not e["canonical"].strip():
                 return "a glossary entry needs a spelling"
-            if e["kind"] not in KINDS:
-                return f"unknown kind {e['kind']!r}"
             if self.find_canonical(e["canonical"]):
                 return f"{e['canonical']} is already in the glossary"
             return None
@@ -304,7 +301,6 @@ class Glossary:
     def add_entry(
         self,
         canonical: str,
-        kind: str,
         author: str,
         *,
         note: str = "",
@@ -321,7 +317,6 @@ class Glossary:
                 origin,
                 entry_id=entry_id,
                 canonical=" ".join(canonical.split()),
-                kind=kind,
                 note=note,
             )
         ]

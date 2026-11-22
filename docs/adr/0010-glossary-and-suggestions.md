@@ -36,7 +36,8 @@ sessions:
 ```
 
 Events:
-- `entry_created {entry_id, canonical, kind, note}`;
+- `entry_created {entry_id, canonical, note}` (`kind` until it was dropped; see
+  "No categories" below);
 - `variant_added {entry_id, variant, ambiguous, origin: {session_id, correction_id | batch_id}}`;
 - `variant_removed`, `entry_renamed`, `entry_retired`.
 
@@ -83,8 +84,8 @@ Chronicle:
 
 The glossary's revision is its event count. An entry is a **spelling target, not
 an entity**: it doesn't claim that two mentions are the same character (entity
-resolution is Phase 5). Kinds are character, place, organization, creature, item,
-term, other. Participants are never entries, and entries are never speakers.
+resolution is Phase 5). Entries have no category (see "No categories" below).
+Participants are never entries, and entries are never speakers.
 
 **How the glossary grows.**
 - It grows from the correction flow. When a saved text correction changes a
@@ -182,6 +183,19 @@ for Bielna, *tetsuwirm* for tatzlwyrm, *vous guip* for Vugim. So:
   (*tetsuwirm* → *tatzlwyrm*), not only when it is capitalized. The
   "ordinary word" mark is proposed only for a lowercase misheard form made of
   ordinary words (*marathon*), not for *vous guip*.
+
+**No categories (amended 2026-11-22).** Entries no longer have a kind
+(character, place, creature…). Nothing used it: not suggestions, pre-ticking,
+matching, glossary hints, nor STT hotwords. It added a decision to every name
+card, and a wrong choice could not be changed. It also contradicted the rule
+above: an entry is a spelling, while a category describes an entity, and one
+spelling can name different things (*Warg* as a creature and as a character).
+Phase 5 resolves entities from context and will give them categories itself.
+- New `entry_created` events have no `kind`. Older events keep theirs
+  (append-only); it is read and ignored, so existing glossaries, mirrors and
+  exports load unchanged.
+- The name card, the "add to glossary" offer and the glossary panel no longer
+  show it.
 
 ## Consequences
 

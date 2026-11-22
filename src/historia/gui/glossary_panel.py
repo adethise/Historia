@@ -103,7 +103,7 @@ class GlossaryDialog(QDialog):
         self.entries.blockSignals(True)
         self.entries.clear()
         for e in all_entries:
-            label = f"{e.canonical}  ({e.kind}, {len(e.variants)} spelling(s))"
+            label = f"{e.canonical}  ({len(e.variants)} spelling(s))"
             if e.retired:
                 label += "  [retired]"
             item = QListWidgetItem(label)
@@ -133,8 +133,7 @@ class GlossaryDialog(QDialog):
             return
         origin = e.origin.get("type", "manual")
         self.detail.setText(
-            f"<b>{e.canonical}</b> · {e.kind} · added from: {origin}"
-            + (" · retired" if e.retired else "")
+            f"<b>{e.canonical}</b> · added from: {origin}" + (" · retired" if e.retired else "")
         )
         for _key, var in sorted(e.variants.items()):
             star = "★ " if var.ambiguous else ""
