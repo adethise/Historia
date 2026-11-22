@@ -43,6 +43,10 @@ SESSION_RE = re.compile(r"session:\s*(\d+)/(\d+)\s*(.*)")
 class SessionsPage(QWidget):
     #: The operator asked to review a session (session id).
     review_requested = Signal(str)
+    #: About to export/delete a session (id): its review must be closed first.
+    manage_requested = Signal(str)
+    #: The Manage dialog closed (files may have changed).
+    managed = Signal()
 
     def __init__(self, services: AppServices, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -97,6 +101,7 @@ class SessionsPage(QWidget):
         files = QHBoxLayout()
         for label, slot in (
             ("Review selected", self.review_selected),
+            ("Manage…", self.manage_selected),
             ("Open transcript", self.open_transcript),
             ("Open session folder", self.open_folder),
             ("Recover unfinished sessions", self.recover),
@@ -342,6 +347,24 @@ class SessionsPage(QWidget):
             self.process.waitForFinished(5000)
 
     # -- files and recovery ---------------------------------------------------------------------
+
+    def manage_selected(self):
+        """Export or delete the selected session's files, after a preview."""
+        s = self.selected()
+        if s is None or self.chronicle is None:
+            self._status("Select a session first.")
+            return None
+        if self.busy:
+            self._status("Wait for the transcription to finish first.")
+            return None
+        from historia.gui.manage_dialog import ManageDialog
+
+        self.manage_requested.emit(s.id)
+        dialog = ManageDialog(self.services, self.chronicle, s.id, self)
+        dialog.finished.connect(lambda _r: (self.refresh(), self.managed.emit()))
+        dialog.show()
+        self._manage_dialog = dialog
+        return dialog
 
     def review_selected(self) -> None:
         s = self.selected()

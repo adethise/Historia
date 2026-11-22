@@ -212,3 +212,29 @@ def test_audit_sample_and_flagged_filters(qtbot, services, reviewing) -> None:
     page.filter_combo.setCurrentText("Flagged")
     assert page.model.rowCount() == 0  # nothing suspicious in the synthetic session
     w.close()
+
+
+def test_manage_dialog_previews_then_deletes(qtbot, services, reviewing, dialogs, tmp_path) -> None:
+    chronicle, vault, _ = reviewing
+    w = MainWindow(services)
+    qtbot.addWidget(w)
+    w.open_chronicle(chronicle)
+    sp = w.sessions_page
+    sp.table.selectRow(0)
+    dialog = sp.manage_selected()
+    # Export: preview first, then a zip in the chosen folder.
+    plan = dialog.preview()
+    assert plan and dialog.table.rowCount() == len(plan.items)
+    dialogs["folder"] = str(tmp_path)
+    assert dialog.execute() and list(tmp_path.glob("*.zip"))
+    # Deleting the session needs the typed title.
+    dialog.action.setCurrentIndex(dialog.action.findData("session"))
+    dialog.preview()
+    dialogs["text"] = "wrong"
+    assert not dialog.execute() and vault.root.exists()
+    assert "type the session title" in dialog.status.text()
+    dialog.preview()
+    dialogs["text"] = "Night"
+    assert dialog.execute(), dialog.status.text()
+    assert not vault.root.exists()
+    w.close()

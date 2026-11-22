@@ -43,6 +43,8 @@ class MainWindow(QMainWindow):
         self.record_page.session_finished.connect(self.sessions_page.refresh)
         self.tabs.currentChanged.connect(self._tab_changed)
         self.sessions_page.review_requested.connect(self.review_session)
+        self.sessions_page.manage_requested.connect(self._release_review)
+        self.sessions_page.managed.connect(self.review_page.refresh_sessions)
         self._build_menu()
         self.statusBar().showMessage("Choose a Chronicle to begin.")
 
@@ -50,6 +52,11 @@ class MainWindow(QMainWindow):
         self.sessions_page.refresh()
         if self.tabs.currentWidget() is self.review_page:
             self.review_page.refresh_sessions()
+
+    def _release_review(self, session_id: str) -> None:
+        review = self.review_page.review
+        if review is not None and review.vault.id == session_id:
+            self.review_page.close_review()
 
     def review_session(self, session_id: str) -> None:
         self.tabs.setCurrentWidget(self.review_page)
