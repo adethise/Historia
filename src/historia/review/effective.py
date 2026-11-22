@@ -22,31 +22,13 @@ from pathlib import Path
 from typing import Any
 
 from historia.core.clock import Clock, iso_utc
-from historia.core.models import ns_to_samples
 from historia.review.fold import EffectiveLine
 from historia.review.session import ReviewSession
 from historia.storage.atomic import replace_file
 from historia.storage.journal import dumps
-from historia.transcription.audio import overlapping
-from historia.transcription.export import render_markdown, utc_converter
+from historia.transcription.export import chunk_spans, render_markdown, utc_converter
 
 SCHEMA_VERSION = 1
-
-
-def chunk_spans(chunks: list[dict[str, Any]], start_ns: int, end_ns: int) -> list[dict[str, Any]]:
-    """The track chunks covering ``[start_ns, end_ns)``, each with its sample span."""
-    lo = ns_to_samples(start_ns)
-    hi = max(ns_to_samples(end_ns), lo + 1)
-    return [
-        {
-            "chunk_id": c["id"],
-            "path": c["path"],
-            "start_sample_in_chunk": max(lo, c["start_sample"]) - c["start_sample"],
-            "end_sample_in_chunk": min(hi, c["start_sample"] + c["sample_count"])
-            - c["start_sample"],
-        }
-        for c in overlapping(chunks, lo, hi)
-    ]
 
 
 def raw_words(line: EffectiveLine) -> list[dict[str, Any]]:

@@ -73,10 +73,12 @@ def corrections_dir(vault: SessionVault) -> Path:
 
 
 def line_rule() -> dict[str, Any]:
-    """The deterministic projection that produced the lines (ADR 0008)."""
+    """The deterministic projection that produced the lines (ADR 0012)."""
     return {
         "export_schema": export.SCHEMA_VERSION,
-        "split_gap_ns": export.SPLIT_GAP_NS,
+        "rule": export.LINE_RULE,
+        "pause_ns": export.PAUSE_NS,
+        "max_line_ns": export.MAX_LINE_NS,
         "max_word_ns": export.MAX_WORD_NS,
     }
 

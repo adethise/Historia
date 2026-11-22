@@ -76,7 +76,7 @@ def test_reexport_with_new_split_rule_and_new_run_cannot_move_corrections(
         r.correct_text(line.id, "on passe en hyperespace avec Marata", ME)
         effective = [(x.id, x.text) for x in r.lines()]
     # The export rule changes (every word becomes its own line) and a new run is made.
-    monkeypatch.setattr(export, "SPLIT_GAP_NS", 1)
+    monkeypatch.setattr(export, "MAX_LINE_NS", 1)
     export_transcript(vault, FakeClock())
     transcribe_session(chronicle, vault.id, ScriptedStt(["autre chose"]), FakeClock())
     transcript_ids = [

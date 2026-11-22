@@ -98,12 +98,16 @@ def assert_evidence_unchanged(vault: SessionVault, before: dict[str, str]) -> No
     assert not changed, f"review modified evidence: {changed}"
 
 
+SILENCE_S = 3.5  # longer than export.PAUSE_NS
+
+
 def scripted_session(tmp_path: Path, script: list[tuple[str, str]]):
     """A transcribed session with one speech burst per ``(speaker, text)`` line.
 
     Speakers are "Alice", "Bob" or "Cat". Each line is 1 s of speech followed by
-    1 s of silence, so every line becomes exactly one transcript line with that
-    speaker and text. Returns ``(chronicle, vault)``.
+    a pause long enough to end a transcript line (ADR 0012), so every line becomes
+    exactly one transcript line with that speaker and text. Returns
+    ``(chronicle, vault)``.
     """
     from historia.core.models import ConsentState
     from historia.core.state import SessionState
@@ -126,7 +130,7 @@ def scripted_session(tmp_path: Path, script: list[tuple[str, str]]):
     run(s, clock, 1.0)
     for speaker, _ in script:  # "Alice+Bob": both speak at once (overlap, or bleed)
         run(s, clock, 1.0, [people[n] for n in speaker.split("+")])
-        run(s, clock, 1.0)
+        run(s, clock, SILENCE_S)
     assert s.stop() is SessionState.CAPTURED
     # Tracks are transcribed in order Alice, Bob, Cat; each track's lines in time order.
     texts = [t for name in ("Alice", "Bob", "Cat") for who, t in script if name in who.split("+")]
