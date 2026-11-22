@@ -191,3 +191,43 @@ def test_older_entries_with_a_category_still_load_and_new_ones_have_none(chron, 
     h = Glossary(chron, FakeClock(), mirror)
     assert not h.problems
     assert sorted(e.canonical for e in h.active_entries()) == ["Lébéda", "Warg"]
+
+
+def test_removed_entry_is_gone_for_good_and_survives_restore(chron, mirror, tmp_path) -> None:
+    """User request (2026-11-22): remove entries added by mistake, not only retire
+    them. Removal is an event too, so the union merge cannot bring the entry back."""
+    g, _ = open_glossary(chron, FakeClock(), mirror)
+    keep = g.add_entry("Vugim", ME, variants=["Wugim"])
+    wrong = g.add_entry("Je", ME, variants=["Jeu"])
+    g.reject_spelling("Jet", ME, entry_id=wrong, note="unticked in a name cluster")
+    g.reject_spelling("Discord", ME)  # "not a name": not about the entry, stays
+    backup = tmp_path / "backup"
+    shutil.copytree(chron.root, backup)  # a backup from before the removal
+
+    g.remove_entry(wrong, ME)
+    assert wrong not in g.entries and g.find_canonical("Je") is None
+    assert g.hotword_terms() == ["Vugim"] and g.entries_with_variant("Jeu") == []
+    assert not g.is_rejected("Jet", wrong) and g.is_rejected("Discord", None)
+    with pytest.raises(GlossaryError, match="unknown"):
+        g.remove_entry(wrong, ME)  # nothing left to remove
+
+    shutil.rmtree(chron.root)  # restore the older backup: it still has "Je"
+    shutil.copytree(backup, chron.root)
+    g2, report = open_glossary(chron, FakeClock(), mirror)
+    assert report.added_to_chronicle == 1  # the removal, put back from the local copy
+    assert set(g2.entries) == {keep} and not g2.problems
+
+    # An edit to the entry made on another copy before it saw the removal is ignored.
+    created = next(e for e in g2.events if e["type"] == "entry_created" and e["entry_id"] == wrong)
+    late = dict(
+        created,
+        id=str(uuid.uuid4()),
+        type="variant_added",
+        spelling="Jeux",
+        ambiguous=False,
+        lamport=max(e["lamport"] for e in g2.events) + 1,
+    )
+    append_jsonl(g2.path, late)
+    g3 = Glossary(chron, FakeClock(), mirror)
+    assert set(g3.entries) == {keep} and not g3.problems
+    g3.add_entry("Je", ME)  # the spelling is free again

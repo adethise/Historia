@@ -953,6 +953,10 @@ class ReviewPage(QWidget):
         else:
             self._refresh_names()
 
+    def _glossary_changed(self) -> None:
+        self._update_suggestion_count()
+        self._refresh_names()
+
     def fix_line(self, line_id: str) -> None:
         """Open a line in the editor (from "Check names"), showing every line if a
         filter or search hides it."""
@@ -1049,6 +1053,7 @@ class ReviewPage(QWidget):
             return None
         dialog = GlossaryDialog(self.services, self.glossary, self._author, self)
         dialog.find_requested.connect(lambda eid: self.find_entry(eid))
+        dialog.changed.connect(self._glossary_changed)
         dialog.show()
         self._dialog = dialog
         return dialog

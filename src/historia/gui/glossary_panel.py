@@ -34,6 +34,7 @@ from historia.review.glossary import Entry, Glossary, GlossaryError
 
 class GlossaryDialog(QDialog):
     find_requested = Signal(str)  # entry id: list its occurrences in the open session
+    changed = Signal()  # the glossary was changed here: name cards may differ
 
     def __init__(
         self,
@@ -77,6 +78,7 @@ class GlossaryDialog(QDialog):
         for label, slot in (
             ("Rename…", self.rename),
             ("Retire / restore", self.toggle_retired),
+            ("Remove…", self.remove_entry),
             ("Find in this session", self.find),
             ("Export…", self.export),
             ("Import…", self.import_file),
@@ -155,6 +157,7 @@ class GlossaryDialog(QDialog):
             return
         self.status.setText("Saved.")
         self.refresh()
+        self.changed.emit()
 
     def _selected_variant(self) -> str | None:
         item = self.variants.currentItem()
@@ -191,6 +194,26 @@ class GlossaryDialog(QDialog):
             self._do(lambda a: self.glossary.restore(e.id, a))
         else:
             self._do(lambda a: self.glossary.retire(e.id, a))
+
+    def remove_entry(self) -> None:
+        e = self.current()
+        if e is None:
+            return
+        if not ui_confirm(
+            self.services,
+            self,
+            "Remove from the glossary",
+            f"Remove “{e.canonical}” and its {len(e.variants)} misheard spelling(s) from the "
+            "glossary, for good? It will no longer be listed or suggested, and cannot be "
+            "restored (Retire keeps it, inactive). Its spellings may be offered again as "
+            "names to check. Corrections already made in transcripts stay; undo them "
+            "from each line's history if needed.",
+        ):
+            return
+        name = e.canonical
+        self._do(lambda a: self.glossary.remove_entry(e.id, a))
+        if e.id not in self.glossary.entries:
+            self.status.setText(f"“{name}” removed from the glossary.")
 
     def find(self) -> None:
         e = self.current()
@@ -230,3 +253,4 @@ class GlossaryDialog(QDialog):
             return
         self.status.setText(f"Imported {count} glossary change(s).")
         self.refresh()
+        self.changed.emit()

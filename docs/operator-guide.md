@@ -270,6 +270,13 @@ of the whole Chronicle therefore does not lose names you taught it: Historia
 restores them when the Chronicle opens and tells you so. Rename, retire, mark a
 form as an ordinary word (★), export, or import (merge) it there. Names you
 taught it are found in later sessions straight away.
+- **Retire** keeps a name in the list, inactive (no suggestions, no hints), and
+  **Retire / restore** brings it back.
+- **Remove…** is for a name added by mistake. It asks first, then the name and
+  its misheard forms are gone for good: not listed, not restorable, and not
+  brought back by restoring a backup. Its spellings may come back as names to
+  check. Corrections it already made in transcripts stay; undo them from the
+  line's history if needed.
 
 **Other filters** (**Show**):
 - **Bleed**: the same words on two microphones at once.

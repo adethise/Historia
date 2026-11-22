@@ -39,7 +39,8 @@ Events:
 - `entry_created {entry_id, canonical, note}` (`kind` until it was dropped; see
   "No categories" below);
 - `variant_added {entry_id, variant, ambiguous, origin: {session_id, correction_id | batch_id}}`;
-- `variant_removed`, `entry_renamed`, `entry_retired`.
+- `variant_removed`, `entry_renamed`, `entry_retired`, `entry_restored`,
+  `entry_removed` (see "Removing entries" below).
 
 - `spelling_rejected {spelling, entry_id?, note, origin}`: a reviewer decided this
   spelling is *not* this name (or not a name at all), for example "Discord is
@@ -66,8 +67,8 @@ Chronicle:
   - Entries are folded in `(utc, id)` order, so both copies give the same
     glossary.
   - Restoring an old Chronicle backup therefore cannot erase later glossary
-    work. To undo glossary work on purpose, retire the entry or remove the
-    variant, as a new event.
+    work. To undo glossary work on purpose, retire or remove the entry, or
+    remove the variant, as a new event.
 - **Export and import.** The glossary can be saved to a file and imported into
   another Chronicle or machine. Import is the same union merge, shown as a
   preview first.
@@ -202,6 +203,22 @@ processing cannot recover (*Jaetal*, *Arim*, *Bielda*). Each card is now either 
 - **Fix line** on a card opens the row's line in the editor, for a fix that is
   not a name swap. It is an ordinary text correction, and the cards are rebuilt
   after it is saved.
+
+**Removing entries (amended 2026-11-22).** Retiring keeps an entry listed and
+restorable, which clutters the glossary with names added by mistake. The
+reviewer can now **remove** an entry. Removal is an `entry_removed` event, not a
+file edit: the Chronicle copy and the per-user mirror merge by union, so deleted
+lines would come back on the next open.
+- **Fold:** the entry, its variants and the "not this name" rejections tied to
+  it disappear. Later events on a removed entry, merged from a copy that had not
+  seen the removal, are ignored without a problem report. Global "not a name"
+  rejections stay.
+- **After removal:** its spelling can be added again, and its spellings can
+  come back as name candidates.
+- **Transcripts:** corrections it already made stay (the review overlay is
+  separate). They are undone from the line's history.
+- **Restoring a backup:** a backup taken before the removal does not bring the
+  entry back, because the mirror restores the removal event.
 
 **No categories (amended 2026-11-22).** Entries no longer have a kind
 (character, place, creature…). Nothing used it: not suggestions, pre-ticking,

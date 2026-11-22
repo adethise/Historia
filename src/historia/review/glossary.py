@@ -25,6 +25,8 @@ Event types::
     entry_renamed      {entry_id, canonical}
     entry_retired      {entry_id}
     entry_restored     {entry_id}
+    entry_removed      {entry_id}   gone for good: not listed, cannot be restored,
+                                    its spellings may be offered again
     variant_added      {entry_id, spelling, ambiguous}
     variant_marked     {entry_id, spelling, ambiguous}
     variant_removed    {entry_id, spelling}
@@ -135,6 +137,7 @@ class Glossary:
         self.entries: dict[str, Entry] = {}
         self.rejections: dict[tuple[str, str | None], Rejection] = {}
         self.problems: list[str] = []
+        self.removed: set[str] = set()  # ids of removed entries; later events on them are ignored
         self.last_reconcile = ReconcileReport()
         self.reload()
 
@@ -163,6 +166,7 @@ class Glossary:
 
     def _fold(self) -> None:
         self.entries, self.rejections, self.problems = {}, {}, []
+        self.removed = set()
         for e in self.events:
             problem = self._apply(e)
             if problem:
@@ -190,9 +194,16 @@ class Glossary:
             else:
                 self.rejections.pop(key, None)
             return None
+        if e.get("entry_id") in self.removed:
+            return None  # e.g. merged from another copy after the removal
         if entry is None:
             return "unknown entry"
-        if t == "entry_renamed":
+        if t == "entry_removed":
+            del self.entries[entry.id]
+            self.removed.add(entry.id)
+            # "Not this name" answers about the entry go with it.
+            self.rejections = {k: r for k, r in self.rejections.items() if k[1] != entry.id}
+        elif t == "entry_renamed":
             entry.canonical = e["canonical"]
         elif t == "entry_retired":
             entry.retired = True
@@ -400,6 +411,14 @@ class Glossary:
 
     def restore(self, entry_id: str, author: str) -> None:
         self._write([self._event("entry_restored", author, None, entry_id=entry_id)])
+
+    def remove_entry(self, entry_id: str, author: str) -> None:
+        """Remove an entry added by mistake, with its variants and the "not this name"
+        answers about it. Unlike retiring, it cannot be restored and is no longer
+        listed. It is still an event (the two copies merge by union, so deleting
+        lines would only bring them back). Transcript corrections made with it stay;
+        they are undone from the line's history."""
+        self._write([self._event("entry_removed", author, None, entry_id=entry_id)])
 
     def reject_spelling(
         self,

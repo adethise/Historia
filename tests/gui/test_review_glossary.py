@@ -375,3 +375,31 @@ def test_fixing_a_line_from_odd_words_keeps_the_list_where_it_was(
     unticked = {after[r] for r in range(len(after)) if r not in table.checked_rows()}
     assert unticked == {"fionnes"}
     w.close()
+
+
+def test_glossary_remove_asks_first_and_updates_the_name_cards(
+    qtbot, services, world, dialogs
+) -> None:
+    chronicle, _, _ = world
+    w = _open(qtbot, services, chronicle)
+    page = w.review_page
+    page.glossary.add_entry("Vugim", "Ana", variants=["Wugim", "Vouguim"])
+    page._refresh_names()
+    card = next(c for c in page.open_names().clusters if "Wugim" in c.spellings)
+    assert card.entry_id  # a known name with spellings still to fix
+    dialog = page.open_glossary()
+    rows = [dialog.entries.item(i).text() for i in range(dialog.entries.count())]
+    dialog.entries.setCurrentRow(next(i for i, t in enumerate(rows) if t.startswith("Vugim")))
+    dialogs["confirm"] = False
+    dialog.remove_entry()
+    assert page.glossary.find_canonical("Vugim") is not None  # declined: nothing written
+    dialogs["confirm"] = True
+    dialog.remove_entry()
+    assert page.glossary.find_canonical("Vugim") is None
+    assert all(
+        not dialog.entries.item(i).text().startswith("Vugim") for i in range(dialog.entries.count())
+    )
+    assert "removed" in dialog.status.text()
+    card = next(c for c in page.open_names().clusters if "Wugim" in c.spellings)
+    assert card.entry_id is None  # offered again as an unknown name
+    w.close()
