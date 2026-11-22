@@ -818,6 +818,7 @@ class ReviewPage(QWidget):
         event = self._write(lambda r, ln, a: r.correct_text(ln.id, text, a, reason=self._reason()))
         if event and line is not None:
             self._make_offer(line.id, before, event)
+            self._names_changed()
 
     # -- glossary ------------------------------------------------------------------------
 
@@ -898,7 +899,7 @@ class ReviewPage(QWidget):
         self.glossary_strip.setVisible(False)
         self._set_status(f"Glossary: {offer['new']} ← {offer['old']}.")
         self._update_suggestion_count()
-        self._refresh_names()
+        self._names_changed()
         if find:
             self.find_entry(entry_id, spellings=[offer["old"]])
 
@@ -918,20 +919,57 @@ class ReviewPage(QWidget):
     def _refresh_names(self, clusters: list[Cluster] | None = None) -> int:
         """Recompute the name cards (under a second on a 4-hour session; much less
         once its words are cached) unless ``clusters`` were just computed: the count
-        on "Check names" and which words to highlight. Returns the number of cards."""
+        on "Check names" and which words to highlight. Only likely names count and
+        are highlighted; odd words (heard once, lowercase) wait in the dialog.
+        Returns the number of likely-name cards."""
         if self.review is None or self.glossary is None:
             self.model.name_spellings = set()
             self.names_button.setText("Check names…")
             return 0
         if clusters is None:
             clusters = name_clusters(self.review, self.glossary)
-        self.model.name_spellings = {fold(s) for c in clusters for s in c.spellings}
+        likely = [c for c in clusters if c.likely]
+        odd = len(clusters) - len(likely)
+        self.model.name_spellings = {fold(s) for c in likely for s in c.spellings}
         self.model.refresh()
-        self.names_button.setText(f"Check names ({len(clusters)})…" if clusters else "Check names…")
+        self.names_button.setText(f"Check names ({len(likely)})…" if likely else "Check names…")
+        self.names_button.setToolTip(
+            "Start here: words the speech-to-text did not know, grouped by name. "
+            "Confirm or fix each name once; every place it was heard is corrected."
+            + (f" Also {odd} odd word(s) heard once, to clear in one pass." if odd else "")
+        )
         line = self.selected_line()
         if line is not None:
             self._render_words(line)
-        return len(clusters)
+        return len(likely)
+
+    def _names_changed(self) -> None:
+        """A text edit or a glossary change can add or settle a name: rebuild the
+        cards once, for the open "Check names" window and this page alike."""
+        dialog = getattr(self, "_dialog", None)
+        if isinstance(dialog, NamesDialog) and dialog.isVisible():
+            dialog.refresh()
+            self._refresh_names(dialog.clusters)
+        else:
+            self._refresh_names()
+
+    def fix_line(self, line_id: str) -> None:
+        """Open a line in the editor (from "Check names"), showing every line if a
+        filter or search hides it."""
+        if self.review is None:
+            return
+        if self.model.row_of(line_id) is None:
+            self.filter_combo.setCurrentText("All")
+            self.speaker_filter.setCurrentIndex(0)
+            self.search_edit.clear()
+        self.select_line(line_id)
+        if self._line_id != line_id:
+            return
+        top = self.window()
+        top.raise_()
+        top.activateWindow()
+        self.editor.setFocus()
+        self._set_status("Edit the text and save (Ctrl+Enter); the name cards update.")
 
     def _after_bulk(self, clusters: list[Cluster] | None = None) -> None:
         keep = self._line_id
@@ -992,7 +1030,14 @@ class ReviewPage(QWidget):
     def open_names(self) -> QDialog | None:
         if self.review is None or self.glossary is None:
             return None
-        dialog = NamesDialog(self.review, self.glossary, self._author, self.play_line_id, self)
+        dialog = NamesDialog(
+            self.review,
+            self.glossary,
+            self._author,
+            self.play_line_id,
+            self,
+            fix_line=self.fix_line,
+        )
         # The dialog has just rebuilt the cards; reuse them instead of a second pass.
         dialog.applied.connect(lambda: self._after_bulk(dialog.clusters))
         dialog.show()

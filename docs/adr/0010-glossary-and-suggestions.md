@@ -184,6 +184,25 @@ for Bielna, *tetsuwirm* for tatzlwyrm, *vous guip* for Vugim. So:
   "ordinary word" mark is proposed only for a lowercase misheard form made of
   ordinary words (*marathon*), not for *vous guip*.
 
+**Odd words and "Fix line" (amended 2026-11-22).** Partway through the real
+review, 128 of the 152 remaining cards had been heard only once. Dropping
+one-off words would lose names heard once, which are exactly what later
+processing cannot recover (*Jaetal*, *Arim*, *Bielda*). Each card is now either a
+**likely name** or an **odd word**:
+- **Likely names:** cards heard more than once, capitalized mid-sentence at least
+  once, matching a glossary entry, or sounding like one (the glossary hint).
+- **Odd words:** everything else, which means lowercase (or capitalized only at a
+  sentence start), heard once, and matching nothing. Measured: 63 likely names,
+  89 odd words, and the odd words were nearly all misheard ordinary words.
+- Only likely names count on "Check names (N)" and are highlighted in lines. Odd
+  words are listed together, all ticked, and one click records the ticked ones
+  as "not a name". That is one glossary write and one review write, and the
+  transcript is not changed. A lowercase name heard once lands among the odd
+  words, so the reviewer scans the list before clearing it.
+- **Fix line** on a card opens the row's line in the editor, for a fix that is
+  not a name swap. It is an ordinary text correction, and the cards are rebuilt
+  after it is saved.
+
 **No categories (amended 2026-11-22).** Entries no longer have a kind
 (character, place, creature…). Nothing used it: not suggestions, pre-ticking,
 matching, glossary hints, nor STT hotwords. It added a decision to every name

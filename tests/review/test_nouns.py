@@ -16,6 +16,7 @@ from historia.review.session import ReviewSession
 from historia.review.suggestions import (
     SIMILAR,
     apply_cluster,
+    dismiss_clusters,
     name_clusters,
     occurrences,
 )
@@ -124,3 +125,51 @@ def test_span_bound_never_underestimates_the_fitted_score() -> None:
                 start, end = fit_span(text, tok.start, tok.end, target)
                 score = span_score(tokens(text[start:end]), target)
                 assert span_bound(text, tok.start, tok.end, target) >= score - 1e-12
+
+
+ODD_SCRIPT = [
+    ("Alice", "ni Arim ni Jaetal ce soir"),
+    ("Bob", "tu es attirément tenu par un gros pignon"),
+    ("Alice", "une couleuration elle est consommable"),
+    ("Bob", "Champignonesque."),
+    ("Alice", "on retourne voir vous guip demain"),
+    ("Bob", "allons voir Vugim"),
+]
+
+
+def test_odd_words_heard_once_are_kept_apart_from_likely_names(tmp_path: Path) -> None:
+    """User request (2026-11-22): one-off words should not each need a decision.
+    Names heard once are mostly capitalized mid-sentence; misheard ordinary words
+    are lowercase. Both stay offered; only the first count as names."""
+    chronicle, vault = scripted_session(tmp_path, ODD_SCRIPT)
+    g, _ = open_glossary(chronicle, FakeClock(), tmp_path / "appdata")
+    g.add_entry("Vugim", ME)
+    with ReviewSession(vault, FakeClock(), write=False) as r:
+        clusters = name_clusters(r, g)
+        likely = {s for c in clusters if c.likely for s in c.spellings}
+        odd = {s for c in clusters if not c.likely for s in c.spellings}
+        assert {"Arim", "Jaetal", "guip"} <= likely  # mid-sentence capitals; a glossary match
+        assert {"attirément", "couleuration", "Champignonesque"} <= odd  # sentence start
+        flags = [c.likely for c in clusters]
+        assert flags == sorted(flags, reverse=True)  # likely names first
+
+
+def test_odd_words_are_cleared_in_one_write_without_touching_the_text(tmp_path: Path) -> None:
+    chronicle, vault = scripted_session(tmp_path, ODD_SCRIPT)
+    g, _ = open_glossary(chronicle, FakeClock(), tmp_path / "appdata")
+    evidence = evidence_hashes(vault)
+    writes = []
+    real_write = g._write
+    g._write = lambda events: (writes.append(len(events)), real_write(events))[1]
+    with ReviewSession(vault, FakeClock()) as r:
+        before = [x.text for x in r.lines()]
+        odd = [c for c in name_clusters(r, g) if not c.likely]
+        assert len(odd) >= 3
+        revision = r.revision
+        dismiss_clusters(r, g, odd, ME)
+        assert writes == [len({s.casefold() for c in odd for s in c.spellings})]
+        assert r.revision == revision + len(odd)
+        assert [x.text for x in r.lines()] == before
+        assert not [c for c in name_clusters(r, g) if not c.likely]
+    assert g.is_rejected("attirément", None)
+    assert_evidence_unchanged(vault, evidence)

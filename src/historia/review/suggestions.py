@@ -255,6 +255,10 @@ class Cluster:
     entry_id: str | None = None  # an existing glossary entry this matches
     unknown: set[str] = field(default_factory=set)  # folded spellings no dictionary knows
     hint: str | None = None  # a glossary name it sounds like, with a neighbouring word
+    #: Worth a card of its own: heard more than once, capitalized mid-sentence, or
+    #: matching a glossary name. Otherwise an "odd word": lowercase and heard once,
+    #: mostly an ordinary word misheard, cleared in one pass.
+    likely: bool = True
 
     @property
     def total(self) -> int:
@@ -302,6 +306,12 @@ def name_clusters(review: ReviewSession, glossary: Glossary) -> list[Cluster]:
 
     An occurrence starts ticked only if it is capitalized or unknown *and* close to
     the suggested name (or already one of its known spellings).
+
+    A card heard once, in lowercase or only capitalized at a sentence start, and
+    matching no glossary name is an "odd word" (``likely`` False). On the first real
+    session these were 89 of 152 cards, nearly all misheard ordinary words
+    ("attirément", "couleuration"); names heard once were mostly capitalized
+    mid-sentence ("Jaetal", "Arim"). Likely names come first.
     """
     lines = _visible(review)
     langs = session_languages(review)
@@ -315,6 +325,7 @@ def name_clusters(review: ReviewSession, glossary: Glossary) -> list[Cluster]:
             known[k] = e.id
     capital_mid: Counter = Counter()
     lowercase: Counter = Counter()
+    mid_tokens: set[tuple[str, int]] = set()  # (line id, start) capitalized mid-sentence
     checked: set[str] = set()
     for line in lines:
         for tok in tokens(line.text):
@@ -331,6 +342,7 @@ def name_clusters(review: ReviewSession, glossary: Glossary) -> list[Cluster]:
                 lowercase[f] += 1
             elif not _acronym(tok.text) and not _sentence_initial(line.text, tok):
                 capital_mid[f] += 1
+                mid_tokens.add((line.id, tok.start))
     for f, n in capital_mid.items():
         if n >= lowercase[f] and frequency(f, langs) < FUNCTION_WORD_ZIPF:
             name_like.add(f)
@@ -389,9 +401,15 @@ def name_clusters(review: ReviewSession, glossary: Glossary) -> list[Cluster]:
         if not c.entry_id and c.unknown:
             c.hint = _glossary_hint(review, glossary, c)
         _preselect(c, glossary, unknown)
+        c.likely = bool(
+            c.total > 1
+            or c.entry_id
+            or c.hint
+            or any((o.line_id, o.start) in mid_tokens for o in c.occurrences)
+        )
         out.append(c)
-    # Most occurrences first: fixing those helps most.
-    out.sort(key=lambda c: (-c.total, -len({fold(s) for s in c.spellings})))
+    # Likely names first, then most occurrences: fixing those helps most.
+    out.sort(key=lambda c: (not c.likely, -c.total, -len({fold(s) for s in c.spellings})))
     return out
 
 
@@ -543,15 +561,22 @@ def dismiss_cluster(
 ) -> None:
     """ "Not a name": every spelling in the card is recorded as not a name in the
     glossary (all sessions), and the card is dismissed in this session."""
-    for spelling in sorted({fold(s): s for s in cluster.spellings}.values()):
-        if not glossary.is_rejected(spelling, None):
-            glossary.reject_spelling(
-                spelling,
-                author,
-                note="not a name (cluster card)",
-                origin={"type": "cluster", "session_id": review.vault.id},
-            )
-    review.dismiss(f"cluster-dismissed|{cluster.key}", author)
+    dismiss_clusters(review, glossary, [cluster], author)
+
+
+def dismiss_clusters(
+    review: ReviewSession, glossary: Glossary, clusters: list[Cluster], author: str
+) -> None:
+    """ "Not a name" for several cards at once (the odd-words pass): one glossary
+    write and one review write, however many cards."""
+    spellings = {fold(s): s for c in clusters for s in c.spellings}
+    glossary.reject_spellings(
+        [s for _, s in sorted(spellings.items()) if not glossary.is_rejected(s, None)],
+        author,
+        note="not a name (cluster card)",
+        origin={"type": "cluster", "session_id": review.vault.id},
+    )
+    review.dismiss_many([f"cluster-dismissed|{c.key}" for c in clusters], author)
 
 
 # -- alternative readings from a comparison run ------------------------------------------

@@ -412,6 +412,20 @@ class Glossary:
     ) -> None:
         """Record that ``spelling`` is not ``entry_id`` (or not a name at all), so it is
         not suggested again in any session."""
+        self.reject_spellings([spelling], author, entry_id=entry_id, note=note, origin=origin)
+
+    def reject_spellings(
+        self,
+        spellings: list[str],
+        author: str,
+        *,
+        entry_id: str | None = None,
+        note: str = "",
+        origin: dict[str, Any] | None = None,
+    ) -> None:
+        """:meth:`reject_spelling` for several spellings, in one write."""
+        if not spellings:
+            return
         self._write(
             [
                 self._event(
@@ -422,6 +436,7 @@ class Glossary:
                     entry_id=entry_id,
                     note=note,
                 )
+                for spelling in spellings
             ]
         )
 

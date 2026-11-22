@@ -267,6 +267,15 @@ class ReviewSession:
             return None
         return self._write([self._event("dismiss", None, {}, {"key": key}, author, **kw)])[0]
 
+    def dismiss_many(self, keys: list[str], author: str, **kw: Any) -> list[dict]:
+        """Several dismissals in one write (the odd-words pass)."""
+        new = [k for k in dict.fromkeys(keys) if k not in self.state.dismissed]
+        if not new:
+            return []
+        return self._write(
+            [self._event("dismiss", None, {}, {"key": k}, author, **kw) for k in new]
+        )
+
     def undismiss(self, key: str, author: str, **kw: Any) -> dict | None:
         if key not in self.state.dismissed:
             return None

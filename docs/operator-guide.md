@@ -212,12 +212,23 @@ when they sound alike: *Vugim, Wugim, Vouguim, guim…* on one card. For each ca
   and every ticked row is corrected. If the spelling heard was already right,
   this just confirms the name;
 - **Not a name**: ordinary words, correctly heard. Remembered in every session;
-- **Skip**: decide later.
+- **Fix line…**: opens the selected row's line in the editor, for a fix that is
+  not a name swap (*les Nasashi* → *Valérie elle est naze à chier*). It is an
+  ordinary text correction; the cards update after you save;
+- **Skip**: decide later (not remembered: the card comes back).
 
 A name heard as two words is fixed as a whole: for *on va voir vous guip*,
 typing *Vugim* replaces *vous guip*. The row shows exactly which words it will
 replace. Only spellings close to the name start ticked; ordinary words that
 merely look alike never do.
+
+**Odd words.** Words heard only once, in lowercase, that sound like no glossary
+name are nearly always ordinary words misheard (*attirément*, *couleuration*).
+They are not counted in **Check names (N)** and get no card of their own: the
+last entry, **Odd words, heard once**, lists them all with their sentence. Scan
+the list, untick any that is really a name (then use **Fix line…** on it), and
+press **Mark ticked as not names**. The transcript is not changed; the words are
+remembered as not names in every session.
 
 **2. Read where it matters.** Lines that still contain an unchecked name are
 marked ◆ and listed by **Show → Names to check**. In the right panel the

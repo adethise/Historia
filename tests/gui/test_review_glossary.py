@@ -278,3 +278,54 @@ def test_applying_a_name_card_rebuilds_the_cards_once(qtbot, services, world, mo
     assert page.names_button.text() == f"Check names ({len(dialog.clusters)})…"
     assert not any("Wugim" in c.spellings for c in dialog.clusters)
     w.close()
+
+
+def test_odd_words_are_cleared_together_and_fix_line_opens_the_editor(
+    qtbot, services, tmp_path
+) -> None:
+    """Odd words (heard once, lowercase) do not count as names to check; one click
+    clears the ticked ones. "Fix line" opens a card's line for a free-form edit,
+    after which the cards are rebuilt."""
+    chronicle, _ = scripted_session(
+        tmp_path,
+        [
+            ("Alice", "il y a les Nasashi en dex"),
+            ("Bob", "tu es attirément tenu par un gros pignon"),
+            ("Alice", "une couleuration elle est consommable"),
+            ("Bob", "ok fionnes alors"),
+        ],
+    )
+    prefs = services.settings.load()
+    prefs.reviewer_name = "Ana"
+    services.settings.save(prefs)
+    w = MainWindow(services)
+    qtbot.addWidget(w)
+    w.show()
+    w.open_chronicle(chronicle)
+    w.tabs.setCurrentWidget(w.review_page)
+    page = w.review_page
+    qtbot.waitUntil(lambda: page.model.rowCount() == 4)
+    assert page.names_button.text() == "Check names (1)…"  # Nasashi; odd words wait
+    dialog = page.open_names()
+    assert [c.suggested_canonical(page.glossary) for c in dialog.likely] == ["Nasashi"]
+
+    dialog.show_odd_words()
+    assert dialog.pages.currentIndex() == 1
+    found = [o.found for o in dialog.odd_table.items]
+    assert {"attirément", "couleuration", "fionnes"} <= set(found)
+    dialog.odd_table.set_checked(found.index("fionnes"), False)  # the reviewer hears a name
+    dialog.odd_not_names()
+    assert page.glossary.is_rejected("attirément", None)
+    assert not page.glossary.is_rejected("fionnes", None)
+    assert [o.found for o in dialog.odd_table.items] == ["fionnes"]
+    assert page.review.lines()[1].text == "tu es attirément tenu par un gros pignon"
+
+    dialog.card_list.setCurrentRow(0)  # Nasashi: not a name swap, fix the line itself
+    dialog.fix_button.click()
+    line = page.selected_line()
+    assert line is not None and "Nasashi" in line.text
+    page.editor.setPlainText("il y a Valérie elle est naze à chier en dex")
+    page.save_text()
+    assert not any("Nasashi" in c.spellings for c in dialog.clusters)  # cards rebuilt
+    assert page.names_button.text() == "Check names…"
+    w.close()

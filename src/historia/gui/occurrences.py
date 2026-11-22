@@ -9,8 +9,10 @@ writes one correction per changed line, as one batch that can be undone.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -22,6 +24,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QSplitter,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -37,12 +40,14 @@ from historia.review.suggestions import (
     apply_cluster,
     apply_occurrences,
     dismiss_cluster,
+    dismiss_clusters,
     fitted,
     misheard_form_is_ambiguous,
     name_clusters,
 )
 
 Play = Callable[[str], None]  # play a line by id
+FixLine = Callable[[str], None]  # open a line in the review editor, by id
 
 
 def _context(text: str, start: int, end: int, width: int = 40) -> str:
@@ -240,6 +245,7 @@ class NamesDialog(QDialog):
         author: Callable[[], str | None],
         play: Play,
         parent: QWidget | None = None,
+        fix_line: FixLine | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Check names")
@@ -247,7 +253,10 @@ class NamesDialog(QDialog):
         self.review = review
         self.glossary = glossary
         self.author = author
-        self.clusters: list[Cluster] = []
+        self.fix_line = fix_line
+        self.clusters: list[Cluster] = []  # every card: likely names, then odd words
+        self.likely: list[Cluster] = []
+        self.odd: list[Cluster] = []
         v = QVBoxLayout(self)
         intro = QLabel(
             "Words the speech-to-text did not know, or wrote like names, grouped when they "
@@ -262,6 +271,7 @@ class NamesDialog(QDialog):
         self.card_list = QListWidget()
         self.card_list.currentRowChanged.connect(self._show_card)
         split.addWidget(self.card_list)
+        self.pages = QStackedWidget()
         card = QWidget()
         cv = QVBoxLayout(card)
         row = QHBoxLayout()
@@ -286,6 +296,8 @@ class NamesDialog(QDialog):
             "Ordinary words, correctly heard: remember it in every session, ask no more"
         )
         self.not_name_button.clicked.connect(self.not_a_name)
+        self.fix_button = self._fix_button()
+        self.fix_button.clicked.connect(lambda: self._fix(self.table))
         self.skip_button = QPushButton("Skip")
         self.skip_button.setToolTip("Decide later")
         self.skip_button.clicked.connect(self.skip)
@@ -297,40 +309,125 @@ class NamesDialog(QDialog):
         self.apply_button.clicked.connect(self.apply)
         close = QPushButton("Close")
         close.clicked.connect(self.reject)
-        for b in (self.not_name_button, self.skip_button, self.apply_button, close):
+        for b in (
+            self.fix_button,
+            self.not_name_button,
+            self.skip_button,
+            self.apply_button,
+            close,
+        ):
             row.addWidget(b)
         cv.addLayout(row)
+        self.pages.addWidget(card)
+        self.pages.addWidget(self._odd_page(review, play))
+        right = QWidget()
+        rv = QVBoxLayout(right)
+        rv.setContentsMargins(0, 0, 0, 0)
+        rv.addWidget(self.pages, 1)
         self.status = QLabel("")
         self.status.setWordWrap(True)
-        cv.addWidget(self.status)
-        split.addWidget(card)
+        rv.addWidget(self.status)
+        split.addWidget(right)
         split.setStretchFactor(1, 3)
         v.addWidget(split, 1)
         self.table.changed.connect(self._update)
         self.refresh()
 
+    def _fix_button(self) -> QPushButton:
+        b = QPushButton("Fix line…")
+        b.setToolTip(
+            "Edit the selected row's line in the review window, for a fix that is not a "
+            "name swap (“les Nasashi” → “Valérie elle est naze”). It is an ordinary text "
+            "correction: the glossary changes only if you accept its offer."
+        )
+        b.setEnabled(self.fix_line is not None)
+        return b
+
+    def _odd_page(self, review: ReviewSession, play: Play) -> QWidget:
+        page = QWidget()
+        ov = QVBoxLayout(page)
+        intro = QLabel(
+            "Words heard once, in lowercase, that no dictionary knows and that sound like "
+            "no glossary name. Nearly all are ordinary words misheard, which later "
+            "processing reads past. Scan them, untick any that is a name (then use "
+            "“Fix line…” on it), and mark the rest: they are remembered as not names in "
+            "every session. The transcript is not changed."
+        )
+        intro.setWordWrap(True)
+        ov.addWidget(intro)
+        self.odd_table = OccurrenceTable(review, play)
+        self.odd_table.setHorizontalHeaderItem(0, QTableWidgetItem("Not a name"))
+        self.odd_table.changed.connect(self._update_odd)
+        ov.addWidget(self.odd_table, 1)
+        row = QHBoxLayout()
+        self.odd_summary = QLabel("")
+        row.addWidget(self.odd_summary, 1)
+        self.odd_fix_button = self._fix_button()
+        self.odd_fix_button.clicked.connect(lambda: self._fix(self.odd_table))
+        self.odd_button = QPushButton("Mark ticked as not names")
+        self.odd_button.clicked.connect(self.odd_not_names)
+        close = QPushButton("Close")
+        close.clicked.connect(self.reject)
+        for b in (self.odd_fix_button, self.odd_button, close):
+            row.addWidget(b)
+        ov.addLayout(row)
+        return page
+
     def refresh(self) -> None:
+        """Rebuild the cards; stay on the same card if it is still there, else on the
+        one that took its place."""
+        keep_row = self.card_list.currentRow()
+        keep = self.current()
+        keep_key = keep.key if keep else ("odd" if self.on_odd_words() else None)
         self.clusters = name_clusters(self.review, self.glossary)
+        self.likely = [c for c in self.clusters if c.likely]
+        self.odd = [c for c in self.clusters if not c.likely]
         self.card_list.blockSignals(True)
         self.card_list.clear()
-        for c in self.clusters:
+        for c in self.likely:
             name = c.suggested_canonical(self.glossary)
             known = " (in glossary)" if c.entry_id else ""
             self.card_list.addItem(f"{name}{known} — {c.total} × {len(c.spellings)} spellings")
+        if self.odd:
+            item = QListWidgetItem(f"Odd words, heard once ({len(self.odd)})")
+            font = QFont(item.font())
+            font.setItalic(True)
+            item.setFont(font)
+            item.setToolTip("Lowercase words heard once: scan and clear them in one pass")
+            self.card_list.addItem(item)
         self.card_list.blockSignals(False)
-        if self.clusters:
-            self.card_list.setCurrentRow(0)
-            self._show_card(0)
-        else:
+        self.odd_table.set_occurrences(
+            [replace(c.occurrences[0], preselected=True) for c in self.odd]
+        )
+        rows = [c.key for c in self.likely] + (["odd"] if self.odd else [])
+        if not rows:
+            self.pages.setCurrentIndex(0)
             self.table.set_occurrences([])
             self.spelling_list.clear()
             self.status.setText("No name candidates left in this session.")
+            return
+        row = rows.index(keep_key) if keep_key in rows else min(max(keep_row, 0), len(rows) - 1)
+        self.card_list.setCurrentRow(row)
+        self._show_card(row)
 
     def current(self) -> Cluster | None:
+        """The selected likely-name card (None on the odd-words entry)."""
         row = self.card_list.currentRow()
-        return self.clusters[row] if 0 <= row < len(self.clusters) else None
+        return self.likely[row] if 0 <= row < len(self.likely) else None
+
+    def on_odd_words(self) -> bool:
+        return bool(self.odd) and self.card_list.currentRow() == len(self.likely)
+
+    def show_odd_words(self) -> None:
+        if self.odd:
+            self.card_list.setCurrentRow(len(self.likely))
 
     def _show_card(self, row: int) -> None:
+        if self.on_odd_words():
+            self.pages.setCurrentIndex(1)
+            self.status.setText("")
+            return
+        self.pages.setCurrentIndex(0)
         c = self.current()
         if c is None:
             return
@@ -422,6 +519,33 @@ class NamesDialog(QDialog):
         self.applied.emit()
         self.status.setText(f"“{canonical}” is in the glossary; corrections saved.")
         return result
+
+    def _fix(self, table: OccurrenceTable) -> None:
+        if self.fix_line is None or not table.items:
+            return
+        row = table.currentRow()
+        self.fix_line(table.items[row if 0 <= row < len(table.items) else 0].line_id)
+
+    def _update_odd(self) -> None:
+        n = len(self.odd_table.checked_rows())
+        self.odd_summary.setText(f"{n} of {len(self.odd)} ticked")
+        self.odd_button.setEnabled(bool(n) and not self.review.read_only)
+
+    def odd_not_names(self) -> None:
+        author = self.author()
+        if not author:
+            return
+        chosen = [self.odd[r] for r in self.odd_table.checked_rows()]
+        if not chosen:
+            return
+        try:
+            dismiss_clusters(self.review, self.glossary, chosen, author)
+        except (ReviewError, GlossaryError) as e:
+            self.status.setText(str(e))
+            return
+        self.refresh()  # before emitting: the page reuses these cards
+        self.applied.emit()
+        self.status.setText(f"{len(chosen)} word(s) remembered as not names.")
 
     def not_a_name(self) -> None:
         c = self.current()
