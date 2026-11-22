@@ -114,3 +114,17 @@ def test_journal_skips_torn_tail(tmp_path: Path) -> None:
     assert [r["event"] for r in read.records] == ["a", "b"]
     assert read.torn_tail
     assert read.bad_lines == []
+
+
+def test_append_after_torn_tail_keeps_the_new_record(tmp_path: Path) -> None:
+    """A record appended after a crash (e.g. by recovery) must not merge into the
+    torn line and be lost with it. The torn bytes stay, reported as a bad line."""
+    j = tmp_path / "chunks.jsonl"
+    append_jsonl(j, {"event": "a"})
+    with j.open("ab") as f:
+        f.write(b'{"event": "b", "trunc')
+    append_jsonl(j, {"event": "c"})
+    read = read_jsonl(j)
+    assert [r["event"] for r in read.records] == ["a", "c"]
+    assert read.bad_lines == [2] and not read.torn_tail
+    assert b'"trunc' in j.read_bytes()
