@@ -283,9 +283,7 @@ def _acronym(word: str) -> bool:
     return word.isupper() and len(word) <= 4
 
 
-def name_clusters(
-    review: ReviewSession, glossary: Glossary, *, min_single: int = 3
-) -> list[Cluster]:
+def name_clusters(review: ReviewSession, glossary: Glossary) -> list[Cluster]:
     """Groups of spellings that may be one proper noun, most useful first.
 
     A spelling is a candidate if no French or English dictionary knows it
@@ -294,9 +292,12 @@ def name_clusters(
     in lowercase ("Scorn", "Valérie"). Whisper capitalizes the start of each
     decoded stretch, which can fall mid-line, so frequent words ("Je", "Le") never
     count by their capital alone. All occurrences of a candidate, any case, join
-    its cluster. Spellings rejected as "not a name" are skipped everywhere. Unknown
-    spellings are offered even once; a capitalized ordinary word only with several
-    spellings or ``min_single`` occurrences. Larger clusters come first.
+    its cluster. Spellings rejected as "not a name" are skipped everywhere.
+
+    A card is offered if it has an unknown spelling (even heard once), or at least
+    two spellings that differ beyond case. A correctly heard ordinary-word name
+    ("Octavia" every time) needs no fixing, so it gets no card. Larger cards come
+    first.
 
     An occurrence starts ticked only if it is capitalized or unknown *and* close to
     the suggested name (or already one of its known spellings).
@@ -311,7 +312,6 @@ def name_clusters(
         known[fold(e.canonical)] = e.id
         for k in e.variants:
             known[k] = e.id
-    capital_start: set[str] = set()
     capital_mid: Counter = Counter()
     lowercase: Counter = Counter()
     checked: set[str] = set()
@@ -328,20 +328,11 @@ def name_clusters(
                     name_like.add(f)
             if not tok.capitalized:
                 lowercase[f] += 1
-            elif _acronym(tok.text):
-                continue
-            elif _sentence_initial(line.text, tok):
-                capital_start.add(f)
-            else:
+            elif not _acronym(tok.text) and not _sentence_initial(line.text, tok):
                 capital_mid[f] += 1
     for f, n in capital_mid.items():
         if n >= lowercase[f] and frequency(f, langs) < FUNCTION_WORD_ZIPF:
             name_like.add(f)
-    # A capitalized first word is name-like only if that spelling never appears in
-    # lowercase ("Donc" does, "Vugim" never).
-    name_like |= {
-        f for f in capital_start - set(lowercase) if frequency(f, langs) < FUNCTION_WORD_ZIPF
-    }
     forms = [f for f in name_like if not glossary.is_rejected(f, None)]
     # Known glossary spellings seed clusters first, so a spelling rejected for an
     # entry is checked against that entry before it can join its cluster.
@@ -390,7 +381,7 @@ def name_clusters(
             # A known name: worth a card only if some spelling still differs from it.
             if all(fold(s) == fold(canonical) for s in c.spellings):
                 continue
-        elif len(c.spellings) < 2 and c.total < min_single and not c.unknown:
+        elif not c.unknown and len({fold(s) for s in c.spellings}) < 2:
             continue
         if f"cluster-dismissed|{c.key}" in review.state.dismissed:
             continue

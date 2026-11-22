@@ -700,11 +700,13 @@ class ReviewPage(QWidget):
             weight = "bold" if name or i == self._word_index else "normal"
             underline = "underline" if i == self._word_index else "none"
             title = "possible name: use Check names" if name else ""
+            # A word piece ("'on" after "qu") is shown attached to the word before.
+            gap = "" if not parts or (w["text"][:1] and not w["text"][:1].isspace()) else " "
             parts.append(
-                f'<a href="{i}" title="{title}" style="color:{color}; font-weight:{weight}; '
-                f'text-decoration:{underline}">{html.escape(word)}</a>'
+                f'{gap}<a href="{i}" title="{title}" style="color:{color}; '
+                f'font-weight:{weight}; text-decoration:{underline}">{html.escape(word)}</a>'
             )
-        self.words_label.setText(" ".join(parts) if parts else "<i>(no word timings)</i>")
+        self.words_label.setText("".join(parts) if parts else "<i>(no word timings)</i>")
 
     def _show_bounds(self) -> None:
         line = self.selected_line()
