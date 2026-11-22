@@ -232,7 +232,9 @@ remembered as not names in every session.
 
 **2. Read where it matters.** Lines that still contain an unchecked name are
 marked ◆ and listed by **Show → Names to check**. In the right panel the
-unchecked word is highlighted in orange; click any word to hear it.
+unchecked word is highlighted in orange; click any word to hear it. The **?**
+button at the end of the filter row lists what every mark means (◆ name to
+check, ✎ corrected, ⊘ excluded, …); it closes on the next click.
 
 **Hearing a line.** Select a line and press **Space**: you hear that speaker's
 own microphone for the line, with 0.3 s before and after.

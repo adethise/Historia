@@ -37,13 +37,15 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSplitter,
     QTableView,
+    QToolButton,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from historia.gui.glossary_panel import GlossaryDialog
 from historia.gui.occurrences import NamesDialog, OccurrencesDialog
-from historia.gui.review_model import FILTERS, LinesModel
+from historia.gui.review_model import FILTERS, MARK_LEGEND, LinesModel
 from historia.gui.services import AppServices, ui_ask_text
 from historia.playback.player import Player, player_for
 from historia.playback.port import PlaybackUnavailable
@@ -164,6 +166,7 @@ class ReviewPage(QWidget):
         )
         self.audit_button.clicked.connect(self.make_audit_sample)
         filters.addWidget(self.audit_button)
+        filters.addWidget(self._build_legend())
         root.addLayout(filters)
 
         self.banner = QLabel("")
@@ -201,6 +204,41 @@ class ReviewPage(QWidget):
         self._show_line(None)
 
     # -- layout -------------------------------------------------------------------------
+
+    def _build_legend(self) -> QToolButton:
+        """A small "?" button: on click, a tooltip-like popup lists what the marks
+        mean. It closes on the next click anywhere or on Esc."""
+        rows = "".join(
+            f"<tr><td align='center'><b>{html.escape(mark)}</b></td>"
+            f"<td>&nbsp;{html.escape(meaning)}</td></tr>"
+            for mark, meaning in MARK_LEGEND
+        )
+        text = (
+            "<b>Marks column</b><table cellspacing='2'>" + rows + "</table>"
+            "<br><b>Right panel</b><table cellspacing='2'>"
+            "<tr><td><b style='color:#c05800'>orange</b></td>"
+            "<td>&nbsp;Possible name not checked yet</td></tr>"
+            "<tr><td><u>underlined</u></td><td>&nbsp;Selected word (for Split)</td></tr>"
+            "</table>"
+        )
+        self.legend_label = QLabel(text)
+        self.legend_label.setTextFormat(Qt.TextFormat.RichText)
+        self.legend_label.setContentsMargins(8, 6, 8, 6)
+        self.legend_label.setForegroundRole(QPalette.ColorRole.ToolTipText)
+        self.legend_label.setBackgroundRole(QPalette.ColorRole.ToolTipBase)
+        self.legend_label.setAutoFillBackground(True)
+        menu = QMenu(self)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(self.legend_label)
+        menu.addAction(action)
+        button = QToolButton()
+        button.setText("?")
+        button.setToolTip("What the marks mean")
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        button.setMenu(menu)
+        button.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }")
+        self.legend_button = button
+        return button
 
     def _build_detail(self) -> QWidget:
         panel = QWidget()

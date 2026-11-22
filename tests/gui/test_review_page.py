@@ -270,3 +270,34 @@ def test_manage_dialog_previews_then_deletes(qtbot, services, reviewing, dialogs
     assert dialog.execute(), dialog.status.text()
     assert not vault.root.exists()
     w.close()
+
+
+def test_legend_button_explains_every_mark(qtbot, services, reviewing) -> None:
+    """User request (2026-11-23): a legend for the marks, shown on click only."""
+    from types import SimpleNamespace
+
+    from historia.gui.review_model import MARK_LEGEND, marks
+
+    every = SimpleNamespace(
+        corrected=True,
+        reviewed=True,
+        unclear="",
+        excluded="noise",
+        base={"overlaps_with": ["x"]},
+    )
+    drawn = marks(every, flagged=True, audit=True, alt=True, names=True).split()
+    assert drawn == [m for m, _ in MARK_LEGEND]  # same marks, same order
+
+    chronicle, _, _ = reviewing
+    w = _open(qtbot, services, chronicle)
+    page = w.review_page
+    assert not page.legend_label.isVisible()  # not always on screen
+    menu = page.legend_button.menu()
+    assert menu is not None
+    for mark, meaning in MARK_LEGEND:
+        assert mark in page.legend_label.text()
+        assert meaning.replace("'", "&#x27;") in page.legend_label.text()
+    menu.popup(page.legend_button.mapToGlobal(page.legend_button.rect().bottomLeft()))
+    qtbot.waitUntil(page.legend_label.isVisible)
+    menu.close()
+    w.close()

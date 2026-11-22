@@ -38,6 +38,21 @@ def clock(ns: int) -> str:
     return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}.{tenth}"
 
 
+# What each mark in the Marks column means, in the order ``marks`` writes them.
+# The legend button shows this table; a test keeps it in step with ``marks``.
+MARK_LEGEND: tuple[tuple[str, str], ...] = (
+    ("◆", "Possible name not checked yet: use Check names"),
+    ("⚑", "Flagged: the same words on another speaker's microphone at the same time"),
+    ("≈", "The glossary comparison run heard something else"),
+    ("◎", "In the audit sample"),
+    ("✎", "Corrected"),
+    ("✓", "Marked reviewed"),
+    ("?", "Marked unclear"),
+    ("⊘", "Excluded (shown in grey)"),
+    ("⇄", "Overlaps another speaker's line"),
+)
+
+
 def marks(
     line: EffectiveLine,
     flagged: bool = False,
