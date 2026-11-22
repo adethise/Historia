@@ -31,6 +31,7 @@ from historia.review.matching import (
     fold,
     phrase_matches,
     similarity,
+    span_bound,
     span_score,
     tokens,
 )
@@ -431,9 +432,11 @@ def _glossary_hint(review: ReviewSession, glossary: Glossary, cluster: Cluster) 
     for o in cluster.occurrences[:5]:
         text = review.line(o.line_id).text
         for entry in glossary.active_entries():
+            if glossary.is_rejected(o.found, entry.id):
+                continue
             for target in [entry.canonical, *(v.spelling for v in entry.variants.values())]:
-                if glossary.is_rejected(o.found, entry.id):
-                    continue
+                if span_bound(text, o.start, o.end, target) < best_score:
+                    continue  # cannot sound close enough, whatever span fits
                 start, end = fit_span(text, o.start, o.end, target)
                 score = span_score(tokens(text[start:end]), target)
                 if score >= best_score:

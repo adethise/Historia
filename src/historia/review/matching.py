@@ -2,14 +2,20 @@
 
 Matching forms are internal only: they decide *what to show a reviewer*, never
 what the transcript says (ADR 0010).
+
+The name cards are rebuilt after every bulk correction, and the same few thousand
+words are folded and compared many times over, so the pure helpers below are
+memoized (bounded caches; the inputs are immutable strings).
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 #: French elisions that glue onto the next word: "d'Anastasia" -> "Anastasia".
 ELISIONS = ("l'", "d'", "j'", "qu'", "n'", "s'", "t'", "m'", "c'", "jusqu'", "lorsqu'", "puisqu'")
@@ -17,6 +23,7 @@ _WORD = re.compile(r"[\w'’-]+", re.UNICODE)
 _EDGE = "-'’"
 
 
+@lru_cache(maxsize=1 << 16)
 def fold(text: str) -> str:
     """Case- and accent-insensitive form: 'Sérine' -> 'serine'."""
     decomposed = unicodedata.normalize("NFKD", text.casefold().replace("’", "'"))
@@ -39,6 +46,11 @@ class Token:
 
 
 def tokens(text: str) -> list[Token]:
+    return list(_tokens(text))
+
+
+@lru_cache(maxsize=1 << 14)
+def _tokens(text: str) -> tuple[Token, ...]:
     out = []
     for m in _WORD.finditer(text):
         word, start = m.group(), m.start()
@@ -52,7 +64,7 @@ def tokens(text: str) -> list[Token]:
             continue
         start += word.index(stripped)
         out.append(Token(stripped, start, start + len(stripped)))
-    return out
+    return tuple(out)
 
 
 def phrase_matches(text: str, phrase: str) -> list[tuple[int, int]]:
@@ -124,22 +136,29 @@ _RULES = [
     (r"h", ""),
     (r"x", "ks"),
 ]
+_COMPILED = [(re.compile(pattern), repl) for pattern, repl in _RULES]
+_NON_LETTER = re.compile(r"[^a-z]")
+_DOUBLE = re.compile(r"(.)\1+")
+_FINAL_E = re.compile(r"(?<=.)[e]$")
+_FINAL_MUTE = re.compile(r"(?<=..)[stdx]$")
 
 
+@lru_cache(maxsize=1 << 16)
 def phonetic(word: str) -> str:
     """A rough French pronunciation key: 'Wugim', 'Vouguim', 'Vugim' -> 'vujim'.
 
     Deliberately crude: it only groups candidate spellings for a human to check.
     """
-    s = re.sub(r"[^a-z]", "", fold(word))
-    for pattern, repl in _RULES:
-        s = re.sub(pattern, repl, s)
-    s = re.sub(r"(.)\1+", r"\1", s)  # double letters
-    s = re.sub(r"(?<=.)[e]$", "", s)  # final mute e
-    s = re.sub(r"(?<=..)[stdx]$", "", s)  # final mute consonant
+    s = _NON_LETTER.sub("", fold(word))
+    for pattern, repl in _COMPILED:
+        s = pattern.sub(repl, s)
+    s = _DOUBLE.sub(r"\1", s)  # double letters
+    s = _FINAL_E.sub("", s)  # final mute e
+    s = _FINAL_MUTE.sub("", s)  # final mute consonant
     return s
 
 
+@lru_cache(maxsize=1 << 17)
 def similarity(a: str, b: str) -> float:
     """0..1 similarity of two spellings, by folded form and phonetic key."""
     fa, fb = fold(a), fold(b)
@@ -158,19 +177,64 @@ EXTEND_GAIN = 0.1  # ...and closer than the single word by this much
 
 def span_score(toks: list[Token], target: str) -> float:
     """How close a run of heard words sounds to ``target`` (0..1)."""
-    target_toks = tokens(target)
-    if not toks or not target_toks:
+    want, want_ph = _keys(target)
+    if not toks or not want:
         return 0.0
-    heard = "".join(t.folded for t in toks)
-    want = "".join(t.folded for t in target_toks)
-    heard_ph = "".join(phonetic(t.text) for t in toks)
-    want_ph = "".join(phonetic(t.text) for t in target_toks)
+    heard, heard_ph = _heard(tuple(toks))
+    return _score(heard, heard_ph, want, want_ph)
+
+
+def _heard(toks: tuple[Token, ...]) -> tuple[str, str]:
+    return "".join(t.folded for t in toks), "".join(phonetic(t.text) for t in toks)
+
+
+@lru_cache(maxsize=1 << 17)
+def _score(heard: str, heard_ph: str, want: str, want_ph: str) -> float:
     return max(
         SequenceMatcher(None, heard, want, autojunk=False).ratio(),
         SequenceMatcher(None, heard_ph, want_ph, autojunk=False).ratio()
         if heard_ph and want_ph
         else 0.0,
     )
+
+
+@lru_cache(maxsize=1 << 17)
+def _bound(a: str, b: str) -> float:
+    """An upper bound on ``SequenceMatcher(None, a, b).ratio()``: matched letters
+    can't exceed the letters the two strings share (difflib's quick_ratio)."""
+    if not a or not b:
+        return 0.0
+    common = sum(min(n, b.count(ch)) for ch, n in Counter(a).items())
+    return 2.0 * common / (len(a) + len(b))
+
+
+@lru_cache(maxsize=1 << 14)
+def _candidates(text: str, start: int, end: int) -> tuple[tuple[str, str], ...]:
+    """Heard forms of every span :func:`fit_span` may choose for ``[start, end)``."""
+    toks = _tokens(text)
+    inside = [i for i, t in enumerate(toks) if t.start >= start and t.end <= end]
+    if not inside:
+        return ()
+    lo, hi = inside[0], inside[-1]
+    spans = [(lo, hi), (lo - 1, hi), (lo, hi + 1), (lo - 1, hi + 1)]
+    return tuple(_heard(toks[a : b + 1]) for a, b in spans if a >= 0 and b < len(toks))
+
+
+def span_bound(text: str, start: int, end: int, target: str) -> float:
+    """An upper bound on ``span_score`` of the span ``fit_span`` picks for
+    ``target``: lets a caller skip targets that cannot reach its threshold."""
+    want, want_ph = _keys(target)
+    cands = _candidates(text, start, end)
+    if not want or not cands:
+        return 1.0  # fit_span keeps the raw span; no cheap bound
+    return max(max(_bound(h, want), _bound(hp, want_ph)) for h, hp in cands)
+
+
+@lru_cache(maxsize=1 << 12)
+def _keys(target: str) -> tuple[str, str]:
+    """Folded and phonetic forms of a target name, its words run together."""
+    toks = _tokens(target)
+    return "".join(t.folded for t in toks), "".join(phonetic(t.text) for t in toks)
 
 
 def fit_span(text: str, start: int, end: int, target: str) -> tuple[int, int]:

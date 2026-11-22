@@ -425,8 +425,8 @@ class NamesDialog(QDialog):
         except (ReviewError, GlossaryError) as e:
             self.status.setText(f"Not applied: {e}")
             return None
+        self.refresh()  # before emitting: the page reuses these cards
         self.applied.emit()
-        self.refresh()
         self.status.setText(f"“{canonical}” is in the glossary; corrections saved.")
         return result
 
@@ -440,8 +440,8 @@ class NamesDialog(QDialog):
         except (ReviewError, GlossaryError) as e:
             self.status.setText(str(e))
             return
+        self.refresh()  # before emitting: the page reuses these cards
         self.applied.emit()
-        self.refresh()
 
 
 __all__ = ["NamesDialog", "OccurrenceTable", "OccurrencesDialog"]

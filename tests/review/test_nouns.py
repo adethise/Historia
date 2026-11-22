@@ -11,7 +11,7 @@ from pathlib import Path
 from historia.core.clock import FakeClock
 from historia.review.glossary import open_glossary
 from historia.review.lexicon import is_ordinary
-from historia.review.matching import fit_span
+from historia.review.matching import fit_span, span_bound, span_score, tokens
 from historia.review.session import ReviewSession
 from historia.review.suggestions import (
     SIMILAR,
@@ -104,3 +104,23 @@ def test_span_fitting_keeps_ordinary_neighbours() -> None:
     text = "un tetsuwirm qui"
     s = text.index("tetsuwirm")
     assert text[slice(*fit_span(text, s, s + 9, "tatzlwyrm"))] == "tetsuwirm"
+
+
+def test_span_bound_never_underestimates_the_fitted_score() -> None:
+    """The glossary hint skips a target when this bound is below its threshold, so
+    the bound must hold for whatever span fit_span picks, or a hint would be lost."""
+    texts = [
+        "et vous guip attaque",
+        "le Gros Regret de Wugim est loin",
+        "un tetsuwirm qui arrive",
+        "Bielda a dit qu'on part",
+        "d'Anastasia et de Séphichana",
+        "guim",
+    ]
+    targets = ["Vugim", "tatzlwyrm", "Bielna", "Anastasia", "Tech Tina", "Séphichana", "X"]
+    for text in texts:
+        for tok in tokens(text):
+            for target in targets:
+                start, end = fit_span(text, tok.start, tok.end, target)
+                score = span_score(tokens(text[start:end]), target)
+                assert span_bound(text, tok.start, tok.end, target) >= score - 1e-12

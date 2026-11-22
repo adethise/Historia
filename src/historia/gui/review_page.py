@@ -55,6 +55,7 @@ from historia.review.glossary import KINDS, Glossary, GlossaryError
 from historia.review.matching import changed_phrases, fold, looks_like_name, tokens
 from historia.review.session import ReviewError, ReviewSession, describe_event, open_review
 from historia.review.suggestions import (
+    Cluster,
     alt_readings,
     comparison_runs,
     known_variant_suggestions,
@@ -921,14 +922,16 @@ class ReviewPage(QWidget):
         for b in (self.names_button, self.suggestions_button, self.glossary_button):
             b.setEnabled(enabled if b is not self.glossary_button else self.glossary is not None)
 
-    def _refresh_names(self) -> int:
-        """Recompute the name cards (about a second on a 4-hour session): the count on
-        "Check names" and which words to highlight. Returns the number of cards."""
+    def _refresh_names(self, clusters: list[Cluster] | None = None) -> int:
+        """Recompute the name cards (under a second on a 4-hour session; much less
+        once its words are cached) unless ``clusters`` were just computed: the count
+        on "Check names" and which words to highlight. Returns the number of cards."""
         if self.review is None or self.glossary is None:
             self.model.name_spellings = set()
             self.names_button.setText("Check names…")
             return 0
-        clusters = name_clusters(self.review, self.glossary)
+        if clusters is None:
+            clusters = name_clusters(self.review, self.glossary)
         self.model.name_spellings = {fold(s) for c in clusters for s in c.spellings}
         self.model.refresh()
         self.names_button.setText(f"Check names ({len(clusters)})…" if clusters else "Check names…")
@@ -937,11 +940,10 @@ class ReviewPage(QWidget):
             self._render_words(line)
         return len(clusters)
 
-    def _after_bulk(self) -> None:
+    def _after_bulk(self, clusters: list[Cluster] | None = None) -> None:
         keep = self._line_id
-        self._refresh_names()
         self._refresh_flags()
-        self.model.refresh()
+        self._refresh_names(clusters)  # also refreshes the line model
         self._line_id = None
         if keep and self.model.row_of(keep) is not None:
             self.select_line(keep)
@@ -998,7 +1000,8 @@ class ReviewPage(QWidget):
         if self.review is None or self.glossary is None:
             return None
         dialog = NamesDialog(self.review, self.glossary, self._author, self.play_line_id, self)
-        dialog.applied.connect(self._after_bulk)
+        # The dialog has just rebuilt the cards; reuse them instead of a second pass.
+        dialog.applied.connect(lambda: self._after_bulk(dialog.clusters))
         dialog.show()
         self._dialog = dialog
         return dialog

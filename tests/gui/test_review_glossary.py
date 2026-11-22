@@ -250,3 +250,32 @@ def test_name_card_shows_and_fixes_a_name_heard_as_two_words(qtbot, services, tm
     assert result, dialog.status.text()
     assert "on retourne voir Vugim demain" in _texts(page)
     w.close()
+
+
+def test_applying_a_name_card_rebuilds_the_cards_once(qtbot, services, world, monkeypatch) -> None:
+    """The dialog and the page used to rebuild every card separately after each
+    click (seconds on a 4-hour session); the page now reuses the dialog's cards."""
+    import historia.gui.occurrences as occ_mod
+    import historia.gui.review_page as page_mod
+
+    chronicle, _, _ = world
+    w = _open(qtbot, services, chronicle)
+    page = w.review_page
+    dialog = page.open_names()
+    calls = []
+    real = occ_mod.name_clusters
+
+    def counting(review, glossary):
+        calls.append(1)
+        return real(review, glossary)
+
+    monkeypatch.setattr(occ_mod, "name_clusters", counting)
+    monkeypatch.setattr(page_mod, "name_clusters", counting)
+    row = next(i for i, c in enumerate(dialog.clusters) if "Wugim" in c.spellings)
+    dialog.card_list.setCurrentRow(row)
+    dialog.canonical.setCurrentText("Vugim")
+    dialog.apply()
+    assert len(calls) == 1
+    assert page.names_button.text() == f"Check names ({len(dialog.clusters)})…"
+    assert not any("Wugim" in c.spellings for c in dialog.clusters)
+    w.close()
