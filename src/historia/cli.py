@@ -487,6 +487,62 @@ def cmd_review(args: argparse.Namespace) -> int:
         review.close()
 
 
+def cmd_eval(args: argparse.Namespace) -> int:
+    """Measure STT quality against reviewed text (design study N5)."""
+    from historia.evaluation.harness import baseline_report, record, run_experiment, summary_lines
+    from historia.review.base import BaseError
+    from historia.review.glossary import Glossary
+    from historia.review.session import ReviewError, ReviewSession
+
+    try:
+        chronicle = Chronicle.open(Path(args.chronicle))
+        review = ReviewSession(
+            chronicle.open_session_vault(args.session), SystemClock(), write=False
+        )
+    except (ChronicleError, FileNotFoundError, BaseError, ReviewError) as e:
+        raise SystemExit(str(e)) from e
+    glossary = Glossary(chronicle, SystemClock())
+    try:
+        if args.action == "baseline":
+            result = baseline_report(review, glossary)
+            result["name"] = "baseline"
+        else:
+            from historia.transcription.whisper import FasterWhisperStt, SttDeviceError
+
+            hotwords = " ".join(glossary.hotword_terms()) if args.glossary_hotwords else None
+            prompt = ", ".join(glossary.hotword_terms()) if args.glossary_prompt else None
+            source = {"glossary_revision": glossary.revision} if hotwords or prompt else None
+            try:
+                stt = FasterWhisperStt(
+                    model=args.model,
+                    device=args.device,
+                    language=args.language,
+                    hotwords=hotwords,
+                    initial_prompt=prompt,
+                    prompt_source=source,
+                )
+            except SttDeviceError as e:
+                say(f"ERROR: {e}")
+                return 3
+            result = run_experiment(
+                review,
+                glossary,
+                stt,
+                args.name,
+                SystemClock(),
+                context_s=args.context_s,
+                limit=args.limit,
+                progress=lambda i, n: say(f"progress: {100 * i / max(1, n):.1f}%"),
+            )
+        path = record(chronicle.root, result)
+    finally:
+        review.close()
+    for line in summary_lines(result):
+        say(line)
+    say(f"Recorded in {path}")
+    return 0 if result.get("status", "ok") != "failed" else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="historia", description="Consent-driven TTRPG recorder")
     p.add_argument("-v", "--verbose", action="store_true", help="log to stderr")
@@ -539,6 +595,24 @@ def build_parser() -> argparse.ArgumentParser:
     rv.add_argument("--session", required=True)
     rv.add_argument("--line", help="line id (history)")
     rv.set_defaults(func=cmd_review)
+
+    ev = sub.add_parser("eval", help="measure transcription quality against reviewed text")
+    ev.add_argument("action", choices=["baseline", "stt"])
+    ev.add_argument("--chronicle", required=True)
+    ev.add_argument("--session", required=True)
+    ev.add_argument("--name", default="experiment", help="label for this experiment (stt)")
+    ev.add_argument("--model", default="auto")
+    ev.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
+    ev.add_argument("--language", help="e.g. fr (default: detect)")
+    ev.add_argument(
+        "--glossary-hotwords", action="store_true", help="pass glossary names as hotwords"
+    )
+    ev.add_argument(
+        "--glossary-prompt", action="store_true", help="pass glossary names as initial_prompt"
+    )
+    ev.add_argument("--context-s", type=float, default=20.0, help="audio around each line (max 30)")
+    ev.add_argument("--limit", type=int, help="score only the first N reference lines")
+    ev.set_defaults(func=cmd_eval)
 
     v = sub.add_parser("verify", help="evidence report for a session (gate test)")
     v.add_argument("--chronicle", required=True)
