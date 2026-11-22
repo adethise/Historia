@@ -45,6 +45,7 @@ from historia.playback.player import Player, player_for
 from historia.playback.port import PlaybackUnavailable
 from historia.review.base import BaseError
 from historia.review.effective import export_effective, raw_words
+from historia.review.flags import create_audit_sample, flags, load_audit_sample
 from historia.review.fold import EXCLUDE_REASONS, EffectiveLine
 from historia.review.glossary import KINDS, Glossary, GlossaryError
 from historia.review.matching import changed_phrases, fold, looks_like_name
@@ -137,6 +138,13 @@ class ReviewPage(QWidget):
         self.raw_toggle = QCheckBox("Show raw STT text")
         self.raw_toggle.toggled.connect(self._filters_changed)
         filters.addWidget(self.raw_toggle)
+        self.audit_button = QPushButton("Create audit sample")
+        self.audit_button.setToolTip(
+            "Pick 100 random lines, spread over speakers and the session, to review "
+            "carefully: an honest measure of transcription quality"
+        )
+        self.audit_button.clicked.connect(self.make_audit_sample)
+        filters.addWidget(self.audit_button)
         root.addLayout(filters)
 
         self.banner = QLabel("")
@@ -402,6 +410,7 @@ class ReviewPage(QWidget):
             self.session_combo.setCurrentIndex(index)
         self.player = player_for(self.review, None)
         self._fill_speakers()
+        self._refresh_flags()
         self.model.set_review(self.review)
         self._update_banner()
         self._update_revision()
@@ -452,6 +461,41 @@ class ReviewPage(QWidget):
         self.banner.setText("\n".join(notes))
         self.banner.setStyleSheet("color: #a35200;")
         self.banner.setVisible(bool(notes))
+
+    def _refresh_flags(self) -> None:
+        if self.review is None:
+            self.model.line_flags, self.model.audit = {}, set()
+            return
+        self.model.line_flags = flags(self.review)
+        sample = load_audit_sample(self.review)
+        self.model.audit = set()
+        for base_id in sample or []:
+            line = self.review.state.lines.get(base_id)
+            stack = [line] if line else []
+            while stack:
+                cur = stack.pop()
+                if cur.hidden:
+                    stack += [self.review.state.lines[c] for c in cur.children]
+                else:
+                    self.model.audit.add(cur.id)
+        self.audit_button.setEnabled(sample is None and not self.review.read_only)
+
+    def make_audit_sample(self) -> None:
+        if self.review is None:
+            return
+        author = self._author()
+        if author is None:
+            return
+        try:
+            ids = create_audit_sample(self.review, author)
+        except ReviewError as e:
+            self._set_status(f"Not created: {e}", error=True)
+            return
+        self._refresh_flags()
+        self.filter_combo.setCurrentText("Audit sample")
+        self._set_status(
+            f"Audit sample: {len(ids)} lines. Review each one carefully (R when right)."
+        )
 
     def _update_revision(self) -> None:
         r = self.review
@@ -532,6 +576,9 @@ class ReviewPage(QWidget):
             state.append("unclear" + (f": {line.unclear}" if line.unclear else ""))
         if line.excluded:
             state.append(f"excluded ({EXCLUDE_LABELS.get(line.excluded, line.excluded)})")
+        state += [f.detail for f in self.model.line_flags.get(line.id, [])]
+        if line.id in self.model.audit:
+            state.append("in the audit sample")
         heard_on = self._track_owner(line.track_id)
         if heard_on != line.participant_id:
             state.append(f"heard on {self.model.name(heard_on)}'s microphone")
@@ -662,6 +709,7 @@ class ReviewPage(QWidget):
             self._set_status(f"Not saved: {e}", error=True)
             return None
         target = select or line.id
+        self._refresh_flags()
         self.model.refresh()
         if self.model.row_of(target) is None and self.model.rows:
             # The line left the current filter (e.g. reviewed under "Not reviewed").
@@ -782,6 +830,7 @@ class ReviewPage(QWidget):
 
     def _after_bulk(self) -> None:
         keep = self._line_id
+        self._refresh_flags()
         self.model.refresh()
         self._line_id = None
         if keep and self.model.row_of(keep) is not None:

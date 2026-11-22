@@ -199,3 +199,16 @@ def test_export_writes_effective_files(qtbot, services, reviewing) -> None:
     md = (vault.root / "transcript" / "effective.md").read_text("utf-8")
     assert "Seryn ouvre la porte du vaisseau" in md and "revision 1" in page.status.text()
     w.close()
+
+
+def test_audit_sample_and_flagged_filters(qtbot, services, reviewing) -> None:
+    chronicle, _, _ = reviewing
+    w = _open(qtbot, services, chronicle)
+    page = w.review_page
+    page.make_audit_sample()
+    assert page.filter_combo.currentText() == "Audit sample"
+    assert page.model.rowCount() == 3 and "◎" in page.model.data(page.model.index(0, 3))
+    assert not page.audit_button.isEnabled()
+    page.filter_combo.setCurrentText("Flagged")
+    assert page.model.rowCount() == 0  # nothing suspicious in the synthetic session
+    w.close()

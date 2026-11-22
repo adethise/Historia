@@ -44,11 +44,19 @@ class ScriptedStt(EnergyStt):
         for seg in out.segments:
             text = self.texts[self._next % len(self.texts)]
             self._next += 1
-            words = text.split()
+            # A word written "?word" is emitted as "word" with a low probability.
+            raw_words = text.split()
+            words = [w.lstrip("?") for w in raw_words]
+            text = " ".join(words)
             step = (seg.end_s - seg.start_s) / len(words)
             ws = tuple(
-                SttWord(seg.start_s + i * step, seg.start_s + (i + 1) * step, " " + w, 0.9)
-                for i, w in enumerate(words)
+                SttWord(
+                    seg.start_s + i * step,
+                    seg.start_s + (i + 1) * step,
+                    " " + w,
+                    0.1 if raw.startswith("?") else 0.9,
+                )
+                for i, (w, raw) in enumerate(zip(words, raw_words, strict=True))
             )
             segments.append(SttSegment(seg.start_s, seg.end_s, " " + text, -0.2, 0.01, ws))
         raw = {"segments": [{"start": s.start_s, "end": s.end_s, "text": s.text} for s in segments]}
@@ -116,12 +124,12 @@ def scripted_session(tmp_path: Path, script: list[tuple[str, str]]):
         s.set_consent(uid, ConsentState.CONSENTED)
     s.start()
     run(s, clock, 1.0)
-    for speaker, _ in script:
-        run(s, clock, 1.0, [people[speaker]])
+    for speaker, _ in script:  # "Alice+Bob": both speak at once (overlap, or bleed)
+        run(s, clock, 1.0, [people[n] for n in speaker.split("+")])
         run(s, clock, 1.0)
     assert s.stop() is SessionState.CAPTURED
     # Tracks are transcribed in order Alice, Bob, Cat; each track's lines in time order.
-    texts = [t for name in ("Alice", "Bob", "Cat") for who, t in script if who == name]
+    texts = [t for name in ("Alice", "Bob", "Cat") for who, t in script if name in who.split("+")]
     report = transcribe_session(chronicle, s.id, ScriptedStt(texts), FakeClock())
     assert report.status == "completed", report.error
     return chronicle, s.vault

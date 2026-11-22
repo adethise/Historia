@@ -443,6 +443,12 @@ class ReviewSession:
             "reverts": reverts,
         }
 
+    def ensure_base(self, author: str) -> None:
+        """Freeze the review base now (normally done by the first correction)."""
+        if self.read_only:
+            raise ReviewError("this review is open read-only")
+        self._ensure_base(author)
+
     def _ensure_base(self, author: str) -> None:
         if self.base is not None:
             return
