@@ -279,10 +279,11 @@ class ReviewSession:
         *,
         reason: str | None = None,
         origin: dict[str, Any] | None = None,
+        batch_id: str | None = None,
     ) -> str | None:
         """Several text corrections as one batch (bulk name fixes). All or nothing is
         validated first; returns the batch id, or None if nothing changes."""
-        batch_id = new_id()
+        batch_id = batch_id or new_id()
         events = []
         for line_id, text in changes.items():
             text = " ".join(text.split())

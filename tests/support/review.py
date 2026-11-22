@@ -88,3 +88,58 @@ def assert_evidence_unchanged(vault: SessionVault, before: dict[str, str]) -> No
     after = evidence_hashes(vault)
     changed = sorted(k for k in before if after.get(k) != before[k])
     assert not changed, f"review modified evidence: {changed}"
+
+
+def scripted_session(tmp_path: Path, script: list[tuple[str, str]]):
+    """A transcribed session with one speech burst per ``(speaker, text)`` line.
+
+    Speakers are "Alice", "Bob" or "Cat". Each line is 1 s of speech followed by
+    1 s of silence, so every line becomes exactly one transcript line with that
+    speaker and text. Returns ``(chronicle, vault)``.
+    """
+    from historia.core.models import ConsentState
+    from historia.core.state import SessionState
+    from historia.recording.session import RecordingSession
+    from historia.storage.chronicle import Chronicle
+    from tests.support.fake_capture import FakeControl, Speaker, run
+
+    clock = FakeClock()
+    chronicle = Chronicle.create(tmp_path / "c", "C", clock)
+    s = RecordingSession(chronicle, "Night", FakeControl(), clock, chunk_seconds=5)
+    people = {
+        "Alice": Speaker("1", "Alice", 11, 440),
+        "Bob": Speaker("2", "Bob", 22, 660),
+        "Cat": Speaker("3", "Cat", 33, 550),
+    }
+    s.connected([p.member for p in people.values()])
+    for uid in ("1", "2", "3"):
+        s.set_consent(uid, ConsentState.CONSENTED)
+    s.start()
+    run(s, clock, 1.0)
+    for speaker, _ in script:
+        run(s, clock, 1.0, [people[speaker]])
+        run(s, clock, 1.0)
+    assert s.stop() is SessionState.CAPTURED
+    # Tracks are transcribed in order Alice, Bob, Cat; each track's lines in time order.
+    texts = [t for name in ("Alice", "Bob", "Cat") for who, t in script if who == name]
+    report = transcribe_session(chronicle, s.id, ScriptedStt(texts), FakeClock())
+    assert report.status == "completed", report.error
+    return chronicle, s.vault
+
+
+#: The Phase 2 fixture conversation (invented). Covers the plan's cases.
+FIXTURE_SCRIPT = [
+    ("Alice", "Sérine ouvre la porte du vaisseau"),
+    ("Bob", "on passe en hyperespace check le warp drive"),
+    ("Alice", "la sérine est un acide aminé"),  # the ordinary word, legitimately
+    ("Bob", "Maratha est sur la carte"),
+    ("Cat", "on court un marathon demain matin"),  # literally a marathon
+    ("Alice", "Tech nous attend au hangar"),  # Tech Tina, nickname cut short
+    ("Bob", "Sérine et Tech Tina arrivent"),
+    ("Cat", "Seryn a raison"),
+    ("Bob", "direction marathon avec Sérine"),  # Marata misheard as marathon
+    ("Alice", "Vugim attaque"),
+    ("Bob", "Wugim recule"),
+    ("Cat", "Vouguim tombe"),
+    ("Alice", "on parle sur Discord ce soir"),  # the app, said for real
+]
