@@ -485,6 +485,9 @@ class RecordPage(QWidget):
                 health.append("first save within 30 s")
             if p.decrypt_failures:
                 health.append(f"{p.decrypt_failures} undecryptable packets")
+            # Only consent-related drops are shown. A consenting person's audio
+            # outside the recording (e.g. still talking as Stop is pressed) is
+            # counted in the manifest but is not a problem to report.
             if p.dropped_packets and not p.recording:
                 health.append("audio ignored (no consent)")
             self.table.setItem(row, 4, QTableWidgetItem(", ".join(health)))

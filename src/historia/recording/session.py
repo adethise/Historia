@@ -87,7 +87,13 @@ class ParticipantStatus:
     is_bot: bool
     last_chunk_offset_ns: int | None
     decrypt_failures: int
+    # Packets from someone whose consent is not affirmative (pending, excluded,
+    # withdrawn): dropped because of consent.
     dropped_packets: int
+    # Packets from a consenting person while no track of theirs was open (before
+    # Start, after Stop, between leaving and rejoining): dropped because nothing
+    # was being recorded, not because of consent.
+    ignored_packets: int = 0
 
 
 @dataclass
@@ -147,6 +153,8 @@ class RecordingSession:
         self._open: dict[str, _OpenTrack] = {}  # by discord user id
         self._dropped: Counter[str] = Counter()
         self._drop_audited: set[str] = set()
+        self._ignored: Counter[str] = Counter()
+        self._ignore_audited: set[tuple[str, SessionState]] = set()
         self._decrypt_failures: Counter[str] = Counter()
         self._faults: list[str] = []
 
@@ -202,6 +210,7 @@ class RecordingSession:
                     "consent_history": [c.to_dict() for c in e.history],
                     "intervals": [i.to_dict() for i in self._intervals.get(p.id, [])],
                     "dropped_unconsented_packets": self._dropped[p.discord_user_id],
+                    "ignored_outside_recording_packets": self._ignored[p.discord_user_id],
                     "decrypt_failures": self._decrypt_failures[p.discord_user_id],
                 }
             )
@@ -499,10 +508,13 @@ class RecordingSession:
     def _on_packet(self, p: OpusPacket) -> None:
         track = self._open.get(p.user_id)
         if track is None or self.state is not SessionState.RECORDING:
+            entry = self.roster.get(p.user_id)
+            if entry is not None and entry.consent.affirmative:
+                self._ignore_outside_recording(p.user_id, entry)
+                return
             self._dropped[p.user_id] += 1
             if p.user_id not in self._drop_audited:
                 self._drop_audited.add(p.user_id)
-                entry = self.roster.get(p.user_id)
                 self._audit(
                     "unconsented_audio_dropped",
                     participant_id=entry.participant.id if entry else None,
@@ -513,6 +525,26 @@ class RecordingSession:
             track.recorder.push(p.ssrc, p.seq, p.rtp_ts, ns_to_samples(p.at_ns), p.data)
         except InvalidOpusPacket:
             track.recorder.timeline.stats["invalid_packets"] += 1
+
+    def _ignore_outside_recording(self, user_id: str, entry: RosterEntry) -> None:
+        """A consenting person's audio while none of their tracks is open.
+
+        Typical cases: talking just after Stop (packets still in flight), before
+        Start, or between leaving and rejoining. Not a consent event. Once capture
+        is final the audit log is closed, so it is only counted for the window.
+        """
+        self._ignored[user_id] += 1
+        if self.state in CAPTURE_TERMINAL:
+            return
+        key = (user_id, self.state)
+        if key not in self._ignore_audited:
+            self._ignore_audited.add(key)
+            self._audit(
+                "audio_ignored_outside_recording",
+                participant_id=entry.participant.id,
+                discord_user_id=user_id,
+                session_state=self.state.value,
+            )
 
     def tick(self) -> None:
         """Advance silent tracks so chunks keep rolling; call about once a second."""
@@ -673,6 +705,7 @@ class RecordingSession:
                     last_chunk_offset_ns=open_track.last_commit_offset_ns if open_track else None,
                     decrypt_failures=self._decrypt_failures[uid],
                     dropped_packets=self._dropped[uid],
+                    ignored_packets=self._ignored[uid],
                 )
             )
         return SessionStatus(

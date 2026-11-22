@@ -119,7 +119,48 @@ def test_excluded_participant_produces_no_audio_and_is_never_subscribed(env) -> 
     bob_pid = s.roster.entry("2").participant.id
     assert not (s.vault.root / "audio" / bob_pid).exists()
     assert s.status().participants[1].dropped_packets == 150
+    assert s.status().participants[1].ignored_packets == 0
     assert "unconsented_audio_dropped" in _events(s)
+
+
+def test_consenting_speaker_after_stop_is_not_reported_as_unconsented(env) -> None:
+    """Real session 2026-11-21: someone still talking as Stop was pressed showed
+    "audio ignored (no consent)" although everyone had consented."""
+    chronicle, control, clock = env
+    a = Speaker("1", "Alice", 11)
+    s = _session(env)
+    s.connected([a.member])
+    s.set_consent("1", C.CONSENTED)
+    s.start()
+    run(s, clock, 1.0, [a])
+    assert s.stop() is S.CAPTURED
+    audit_before = s.vault.read_audit().records
+    run(s, clock, 1.0, [a])  # packets still in flight after Stop
+    alice = s.status().participants[0]
+    assert alice.dropped_packets == 0
+    assert alice.ignored_packets == 50
+    assert s.vault.read_audit().records == audit_before  # audit closed once final
+    assert s.manifest()["participants"][0]["dropped_unconsented_packets"] == 0
+
+
+def test_consenting_speaker_before_start_is_ignored_not_unconsented(env) -> None:
+    chronicle, control, clock = env
+    a = Speaker("1", "Alice", 11)
+    s = _session(env)
+    s.connected([a.member])
+    s.set_consent("1", C.CONSENTED)
+    assert s.state is S.READY
+    run(s, clock, 1.0, [a])  # talking while the group gets ready
+    s.start()
+    s.stop()
+    assert _events(s).count("audio_ignored_outside_recording") == 1
+    assert "unconsented_audio_dropped" not in _events(s)
+    record = next(
+        r for r in s.vault.read_audit().records if r["event"] == "audio_ignored_outside_recording"
+    )
+    assert record["session_state"] == "ready"
+    m = s.manifest()["participants"][0]
+    assert (m["dropped_unconsented_packets"], m["ignored_outside_recording_packets"]) == (0, 50)
 
 
 def test_bot_accounts_are_excluded_automatically(env) -> None:
