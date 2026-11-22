@@ -6,7 +6,7 @@ import re
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QUrl
+from PySide6.QtCore import QProcess, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QComboBox,
@@ -40,6 +40,9 @@ SESSION_RE = re.compile(r"session:\s*(\d+)/(\d+)\s*(.*)")
 
 
 class SessionsPage(QWidget):
+    #: The operator asked to review a session (session id).
+    review_requested = Signal(str)
+
     def __init__(self, services: AppServices, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.services = services
@@ -86,6 +89,7 @@ class SessionsPage(QWidget):
 
         files = QHBoxLayout()
         for label, slot in (
+            ("Review selected", self.review_selected),
             ("Open transcript", self.open_transcript),
             ("Open session folder", self.open_folder),
             ("Recover unfinished sessions", self.recover),
@@ -321,6 +325,13 @@ class SessionsPage(QWidget):
             self.process.waitForFinished(5000)
 
     # -- files and recovery ---------------------------------------------------------------------
+
+    def review_selected(self) -> None:
+        s = self.selected()
+        if s is None:
+            self._status("Select a session first.")
+            return
+        self.review_requested.emit(s.id)
 
     def open_transcript(self) -> None:
         s = self.selected()

@@ -16,6 +16,13 @@ def default_transcribe_command() -> list[str]:
     return [sys.executable, "-m", "historia"]
 
 
+def default_audio_output() -> object:
+    """The review's audio output (ADR 0011). Raises PlaybackUnavailable."""
+    from historia.playback.sd_output import SoundDeviceOutput
+
+    return SoundDeviceOutput()
+
+
 @dataclass
 class AppServices:
     discord_factory: Callable[[], DiscordService] = DiscordService
@@ -26,6 +33,8 @@ class AppServices:
     clock: Clock = field(default_factory=SystemClock)
     #: argv prefix for the transcription worker process (``historia`` CLI).
     worker_command: Callable[[], list[str]] = default_transcribe_command
+    #: Audio output for review playback; may raise PlaybackUnavailable.
+    audio_output: Callable[[], object] = default_audio_output
     #: Modal dialogs go through these so tests can answer them.
     confirm: Callable[[object, str, str], bool] | None = None
     notify: Callable[[object, str, str], None] | None = None
