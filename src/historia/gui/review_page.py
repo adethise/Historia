@@ -50,7 +50,12 @@ from historia.review.fold import EXCLUDE_REASONS, EffectiveLine
 from historia.review.glossary import KINDS, Glossary, GlossaryError
 from historia.review.matching import changed_phrases, fold, looks_like_name
 from historia.review.session import ReviewError, ReviewSession, describe_event, open_review
-from historia.review.suggestions import known_variant_suggestions, occurrences
+from historia.review.suggestions import (
+    alt_readings,
+    comparison_runs,
+    known_variant_suggestions,
+    occurrences,
+)
 from historia.storage.chronicle import Chronicle
 from historia.storage.vault import MANIFEST
 
@@ -200,6 +205,21 @@ class ReviewPage(QWidget):
         self.words_label.setToolTip("Click a word to hear it and select it (for Split).")
         self.words_label.linkActivated.connect(self._word_clicked)
         v.addWidget(self.words_label)
+
+        self.alt_box = QFrame()
+        self.alt_box.setFrameShape(QFrame.Shape.StyledPanel)
+        av = QHBoxLayout(self.alt_box)
+        self.alt_label = QLabel("")
+        self.alt_label.setWordWrap(True)
+        av.addWidget(self.alt_label, 1)
+        self.alt_use = QPushButton("Use this reading")
+        self.alt_use.clicked.connect(self.use_alt_reading)
+        self.alt_dismiss = QPushButton("Dismiss")
+        self.alt_dismiss.clicked.connect(self.dismiss_alt_reading)
+        av.addWidget(self.alt_use)
+        av.addWidget(self.alt_dismiss)
+        self.alt_box.setVisible(False)
+        v.addWidget(self.alt_box)
 
         v.addWidget(QLabel("Corrected text:"))
         self.editor = QPlainTextEdit()
@@ -479,6 +499,27 @@ class ReviewPage(QWidget):
                 else:
                     self.model.audit.add(cur.id)
         self.audit_button.setEnabled(sample is None and not self.review.read_only)
+        runs = comparison_runs(self.review)
+        self.model.alts = alt_readings(self.review, runs[-1]["id"]) if runs else {}
+
+    def use_alt_reading(self) -> None:
+        line = self.selected_line()
+        alt = self.model.alts.get(line.id) if line else None
+        if alt is None:
+            return
+        origin = {"type": "suggestion", "generator": "alt-reading@1", "stt_run_id": alt.stt_run_id}
+        self._write(
+            lambda r, ln, a: r.correct_text(
+                ln.id, alt.text, a, reason=self._reason() or "comparison run", origin=origin
+            )
+        )
+
+    def dismiss_alt_reading(self) -> None:
+        line = self.selected_line()
+        alt = self.model.alts.get(line.id) if line else None
+        if alt is None:
+            return
+        self._write(lambda r, ln, a: r.dismiss(alt.key, a))
 
     def make_audit_sample(self) -> None:
         if self.review is None:
@@ -589,6 +630,15 @@ class ReviewPage(QWidget):
             + (f" · {html.escape(', '.join(state))}" if state else "")
         )
         self.raw_label.setText(html.escape(line.raw_text))
+        alt = self.model.alts.get(line.id)
+        self.alt_box.setVisible(alt is not None)
+        self.alt_use.setEnabled(writable)
+        self.alt_dismiss.setEnabled(writable)
+        if alt is not None:
+            self.alt_label.setText(
+                "Glossary comparison run heard (a hypothesis, listen first): "
+                f"<i>{html.escape(alt.text)}</i>"
+            )
         self._render_words(line)
         self.editor.setPlainText(line.text)
         index = self.speaker_combo.findData(line.participant_id)

@@ -241,18 +241,46 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         chronicle = Chronicle.open(Path(args.chronicle))
     except ChronicleError as e:
         raise SystemExit(str(e)) from e
+    hotwords = source = None
+    purpose = "transcript"
+    if args.glossary_hotwords:
+        # Opt-in comparison run (ADR 0010): a separate run with the glossary as
+        # hotwords; it never replaces the transcript run and is shown in review as
+        # alternative readings.
+        from historia.review.glossary import Glossary
+
+        glossary = Glossary(chronicle, SystemClock())
+        terms = glossary.hotword_terms()
+        if not terms:
+            say("The glossary is empty: there is nothing to compare.")
+            return 1
+        hotwords = " ".join(terms)
+        source = {"glossary_revision": glossary.revision, "chronicle_id": chronicle.id}
+        purpose = "comparison"
     if args.session:
         targets = list(dict.fromkeys(args.session))
     else:
-        targets = [s.id for s in chronicle.list_sessions() if s.state in TRANSCRIBE_PENDING]
+        pending = {"transcribed"} if purpose == "comparison" else TRANSCRIBE_PENDING
+        targets = [s.id for s in chronicle.list_sessions() if s.state in pending]
         if not targets:
             say("No sessions waiting for transcription.")
             return 0
     try:
-        stt = FasterWhisperStt(model=args.model, device=args.device, language=args.language)
+        stt = FasterWhisperStt(
+            model=args.model,
+            device=args.device,
+            language=args.language,
+            hotwords=hotwords,
+            prompt_source=source,
+        )
     except SttDeviceError as e:
         say(f"ERROR: {e}")
         return 3
+    if purpose == "comparison":
+        say(
+            f"Comparison run with {len(hotwords.split())} glossary word(s) as hotwords "
+            "(experimental; the transcript run is not replaced)."
+        )
     device = getattr(stt, "device", "")
     where = {"cuda": "the NVIDIA GPU", "cpu": "the CPU"}.get(device, device or "?")
     say(f"Speech-to-text: {getattr(stt, 'model_name', 'model')} on {where} (local; no upload).")
@@ -273,7 +301,7 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         started = _time.monotonic()
         try:
             report = transcribe_session(
-                chronicle, sid, stt, SystemClock(), progress=ProgressPrinter(stt)
+                chronicle, sid, stt, SystemClock(), progress=ProgressPrinter(stt), purpose=purpose
             )
         except TranscriptionError as e:
             say(f"   skipped: {e}")
@@ -286,6 +314,13 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         speed = f", {report.speed_x:.1f}x real time" if report.speed_x else ""
         if report.status == "completed":
             say(f"   done: {report.segments} segment(s) in {took}{speed}, run {report.run_id}")
+            guidance = (stt.describe().get("guidance") or {}).get("hotwords")
+            if guidance:
+                cut = " (TRUNCATED by faster-whisper)" if guidance.get("truncated") else ""
+                say(
+                    f"   hotwords: {guidance.get('tokens')} of {guidance.get('token_limit')} "
+                    f"tokens used{cut}"
+                )
             if report.transcript_dir:
                 say(f"   transcript: {Path(report.transcript_dir) / 'transcript.md'}")
             if report.export_error:
@@ -581,6 +616,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="auto/cuda require an NVIDIA GPU (error otherwise); cpu is very slow",
     )
     tr.add_argument("--language", help="e.g. en, fr (default: detect)")
+    tr.add_argument(
+        "--glossary-hotwords",
+        action="store_true",
+        help="experimental: an extra comparison run with the glossary as hotwords "
+        "(never replaces the transcript; shown as alternative readings in review)",
+    )
     tr.set_defaults(func=cmd_transcribe)
 
     ex = sub.add_parser("export", help="rebuild a session's transcript.md and segments.jsonl")

@@ -164,13 +164,20 @@ def transcribe_session(
     overlap_s: int = 30,
     lock_timeout: float = 3.0,
     progress: Progress | None = None,
+    purpose: str = "transcript",
 ) -> RunReport:
+    """``purpose="comparison"`` (Phase 2, ADR 0010): an extra run, e.g. with glossary
+    hotwords, kept beside the session's transcript run. It never becomes the
+    current run and never re-exports the transcript; review shows where it
+    disagrees as alternative readings."""
+    if purpose not in ("transcript", "comparison"):
+        raise ValueError(f"unknown run purpose {purpose!r}")
     vault = SessionVault(chronicle.sessions_dir / session_id)
     lock = SessionLock(vault.root)
     if not lock.try_acquire(timeout=lock_timeout):
         raise TranscriptionError("session is in use (recording, recovery, or another run)")
     try:
-        return _run(vault, stt, clock, window_s, overlap_s, progress, chronicle.name)
+        return _run(vault, stt, clock, window_s, overlap_s, progress, chronicle.name, purpose)
     finally:
         lock.release()
 
@@ -183,6 +190,7 @@ def _run(
     overlap_s: int,
     progress: Progress | None,
     chronicle_name: str = "",
+    purpose: str = "transcript",
 ) -> RunReport:
     def now() -> str:
         return iso_utc(clock.utc_now())
@@ -201,6 +209,8 @@ def _run(
 
     manifest = vault.read_manifest()
     state = manifest.get("state")
+    if purpose == "comparison" and not manifest.get("current_stt_run"):
+        raise TranscriptionError("a comparison run needs a completed transcript run first")
     if state not in TRANSCRIBABLE:
         raise TranscriptionError(
             f"session is {state}; only captured or interrupted sessions can be transcribed"
@@ -241,6 +251,7 @@ def _run(
         "id": run_id,
         "session_id": vault.id,
         "status": "running",
+        "purpose": purpose,
         "started_utc": now(),
         "ended_utc": None,
         "stt": stt.describe(),
@@ -266,6 +277,7 @@ def _run(
         {
             "id": run_id,
             "status": "running",
+            "purpose": purpose,
             "started_utc": run_meta["started_utc"],
             "provider": run_meta["stt"].get("provider"),
             "model": run_meta["stt"].get("model"),
@@ -334,7 +346,11 @@ def _run(
         )
         _write_json(run_dir / "run.json", run_meta)
         runs[-1].update(status="failed", error=report.error, duration_s=round(report.duration_s, 1))
-        set_state(SessionState.TRANSCRIPTION_FAILED, run_id=run_id, error=report.error)
+        if purpose == "comparison":
+            # The session's own transcript is still fine: only the extra run failed.
+            set_state(SessionState.TRANSCRIBED, run_id=run_id, error=report.error, purpose=purpose)
+        else:
+            set_state(SessionState.TRANSCRIPTION_FAILED, run_id=run_id, error=report.error)
         if isinstance(e, KeyboardInterrupt):
             raise
         log.error(
@@ -373,6 +389,10 @@ def _run(
         report.audio_s,
         f"{report.speed_x:.1f}x real time" if report.speed_x else "no audio",
     )
+    if purpose == "comparison":
+        set_state(SessionState.TRANSCRIBED, run_id=run_id, purpose=purpose)
+        tracker.report("done", tracker.total)
+        return report
     manifest["current_stt_run"] = run_id
     set_state(SessionState.TRANSCRIBED, run_id=run_id)
     tracker.report("exporting")

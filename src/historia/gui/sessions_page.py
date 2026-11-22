@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QProcess, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QHeaderView,
@@ -78,6 +79,12 @@ class SessionsPage(QWidget):
         self.language.setPlaceholderText("auto (or en, fr, …)")
         self.language.setMaximumWidth(140)
         row.addWidget(self.language)
+        self.compare_check = QCheckBox("Glossary comparison run (experimental)")
+        self.compare_check.setToolTip(
+            "Transcribe again with the glossary names as hints, as an extra run. The "
+            "transcript is not replaced; the Review tab shows where the two runs differ."
+        )
+        row.addWidget(self.compare_check)
         self.transcribe_button = QPushButton("Transcribe selected")
         self.transcribe_button.clicked.connect(self.transcribe_selected)
         self.transcribe_all_button = QPushButton("Transcribe all waiting")
@@ -174,6 +181,8 @@ class SessionsPage(QWidget):
         cmd += ["--model", self.model_combo.currentText(), "--device", self.device]
         if self.language.text().strip():
             cmd += ["--language", self.language.text().strip()]
+        if self.compare_check.isChecked():
+            cmd.append("--glossary-hotwords")
         return cmd
 
     @property
@@ -200,6 +209,14 @@ class SessionsPage(QWidget):
     def transcribe_selected(self) -> None:
         s = self.selected()
         if s is None:
+            return
+        if self.compare_check.isChecked() and s.state != "transcribed":
+            ui_notify(
+                self.services,
+                self,
+                "Not ready",
+                "A comparison run needs a transcribed session.",
+            )
             return
         if s.state not in TRANSCRIBABLE:
             ui_notify(

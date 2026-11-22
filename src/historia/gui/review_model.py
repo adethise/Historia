@@ -12,7 +12,16 @@ from historia.review.fold import EffectiveLine
 from historia.review.session import ReviewSession
 
 COLUMNS = ("Time", "Speaker", "Text", "Marks")
-FILTERS = ("All", "Not reviewed", "Flagged", "Audit sample", "Corrected", "Unclear", "Excluded")
+FILTERS = (
+    "All",
+    "Not reviewed",
+    "Flagged",
+    "Alt readings",
+    "Audit sample",
+    "Corrected",
+    "Unclear",
+    "Excluded",
+)
 Index = QModelIndex | QPersistentModelIndex
 
 
@@ -28,10 +37,14 @@ def clock(ns: int) -> str:
     return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}.{tenth}"
 
 
-def marks(line: EffectiveLine, flagged: bool = False, audit: bool = False) -> str:
+def marks(
+    line: EffectiveLine, flagged: bool = False, audit: bool = False, alt: bool = False
+) -> str:
     out = []
     if flagged:
         out.append("⚑")
+    if alt:
+        out.append("≈")
     if audit:
         out.append("◎")
     if line.corrected:
@@ -58,6 +71,7 @@ class LinesModel(QAbstractTableModel):
         self.show_raw = False
         self.line_flags: dict[str, list] = {}  # line id -> review.flags.Flag
         self.audit: set[str] = set()  # line ids in the audit sample
+        self.alts: dict[str, Any] = {}  # line id -> AltReading from a comparison run
         self._names: dict[str, str] = {}
         self._rec_offset = 0
 
@@ -91,6 +105,8 @@ class LinesModel(QAbstractTableModel):
             if self.filter == "Not reviewed" and line.reviewed:
                 continue
             if self.filter == "Flagged" and line.id not in self.line_flags:
+                continue
+            if self.filter == "Alt readings" and line.id not in self.alts:
                 continue
             if self.filter == "Audit sample" and line.id not in self.audit:
                 continue
@@ -148,7 +164,9 @@ class LinesModel(QAbstractTableModel):
                 return self.name(line.participant_id)
             if col == 2:
                 return line.raw_text if self.show_raw else line.text
-            return marks(line, line.id in self.line_flags, line.id in self.audit)
+            return marks(
+                line, line.id in self.line_flags, line.id in self.audit, line.id in self.alts
+            )
         if role == Qt.ItemDataRole.ToolTipRole and col == 2 and line.text != line.raw_text:
             return f"Heard as: {line.raw_text}"
         if role == Qt.ItemDataRole.ForegroundRole and line.excluded is not None:
