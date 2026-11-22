@@ -255,4 +255,7 @@ def test_glossary_survives_backup_restore_and_retranscription(tmp_path: Path) ->
         pairs = {(o.found, o.proposed) for o in queue}
         assert ("Sérine", "Seryn") in pairs and ("Wugim", "Vugim") in pairs
         assert ("Vouguim", "Vugim") not in pairs  # rejected before the restore
-        assert not any(fold(s) == "vouguim" for c in name_clusters(r, g2) for s in c.spellings)
+        vugim = g2.find_canonical("Vugim").id
+        for c in name_clusters(r, g2):  # may come back as a name of its own, never as Vugim
+            assert not (c.entry_id == vugim and any(fold(s) == "vouguim" for s in c.spellings))
+            assert not (c.hint == "Vugim" and any(fold(s) == "vouguim" for s in c.spellings))

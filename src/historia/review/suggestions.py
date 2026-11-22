@@ -18,18 +18,30 @@ version, and glossary revision in its ``origin``.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
 from typing import Any
 
 from historia.core.ids import new_id
 from historia.review.glossary import Entry, Glossary
-from historia.review.matching import Token, fold, phrase_matches, similarity, tokens
+from historia.review.lexicon import frequency, is_ordinary, languages_for
+from historia.review.matching import (
+    Token,
+    fit_span,
+    fold,
+    phrase_matches,
+    similarity,
+    span_score,
+    tokens,
+)
 from historia.review.session import ReviewError, ReviewSession
 
 KNOWN = "known-variant@1"
-SIMILAR = "similar-spelling@1"
-CLUSTER = "name-cluster@1"
+SIMILAR = "similar-spelling@2"  # 2: also two-word windows with an unknown word
+CLUSTER = "name-cluster@2"  # 2: unknown words (not French/English) are candidates
 SIMILARITY = 0.75
+PRESELECT_SIMILARITY = 0.8  # a card ticks a spelling only if it is this close to the name
+FUNCTION_WORD_ZIPF = 5.0  # "Je", "Le": never a name, however Whisper capitalizes them
 MIN_SIMILAR_LEN = 4
 SENTENCE_END = '.!?…:"«»'
 
@@ -56,6 +68,24 @@ def _visible(review: ReviewSession):
     return review.lines(include_excluded=False)
 
 
+def session_languages(review: ReviewSession) -> tuple[str, ...]:
+    return languages_for(line.base.get("language") for line in review.state.lines.values())
+
+
+def ordinary_phrase(text: str, languages: tuple[str, ...] | None = None) -> bool:
+    """Every word of ``text`` is an ordinary word (so a match may be meant literally)."""
+    toks = tokens(text)
+    return bool(toks) and all(
+        is_ordinary(t.text, languages) if languages else is_ordinary(t.text) for t in toks
+    )
+
+
+def misheard_form_is_ambiguous(found: str, languages: tuple[str, ...] | None = None) -> bool:
+    """A misheard form written in lowercase and made of ordinary words ("marathon")
+    is probably also meant literally elsewhere; "guip" or "Maratha" is not."""
+    return not found[:1].isupper() and ordinary_phrase(found, languages)
+
+
 def occurrences(
     review: ReviewSession,
     glossary: Glossary,
@@ -76,6 +106,7 @@ def occurrences(
     ]
     canonical_fold = fold(entry.canonical)
     dismissed = review.state.dismissed
+    langs = session_languages(review)
     out: list[Occurrence] = []
     for line in _visible(review):
         # The full canonical name is claimed first, so "Tech" inside "Tech Tina" is
@@ -108,7 +139,36 @@ def occurrences(
         if not include_similar:
             continue
         known = {k for k in entry.variants} | {canonical_fold}
-        for tok in tokens(line.text):
+        toks = tokens(line.text)
+        targets = [entry.canonical] + [v.spelling for v in entry.variants.values()]
+        for a, b in zip(toks, toks[1:], strict=False):
+            # Two heard words for one name ("vous guip" for "Vugim"): only when one
+            # of them is not an ordinary word, so ordinary phrases are not offered.
+            if any(a.start < y and x < b.end for x, y in taken):
+                continue
+            if is_ordinary(a.text, langs) and is_ordinary(b.text, langs):
+                continue
+            pair = line.text[a.start : b.end]
+            if fold(pair) in known or glossary.is_rejected(pair, entry.id):
+                continue
+            single = max(span_score([t], x) for t in (a, b) for x in targets)
+            score = max(span_score([a, b], x) for x in targets)
+            if score >= SIMILARITY and score > single + 0.1:
+                taken.append((a.start, b.end))
+                out.append(
+                    Occurrence(
+                        line.id,
+                        a.start,
+                        b.end,
+                        pair,
+                        entry.canonical,
+                        entry.id,
+                        SIMILAR,
+                        ambiguous=False,
+                        preselected=False,
+                    )
+                )
+        for tok in toks:
             if len(tok.folded) < MIN_SIMILAR_LEN or tok.folded in known:
                 continue
             if any(tok.start < b and a < tok.end for a, b in taken):
@@ -192,6 +252,8 @@ class Cluster:
     spellings: Counter = field(default_factory=Counter)  # as written -> count
     occurrences: list[Occurrence] = field(default_factory=list)
     entry_id: str | None = None  # an existing glossary entry this matches
+    unknown: set[str] = field(default_factory=set)  # folded spellings no dictionary knows
+    hint: str | None = None  # a glossary name it sounds like, with a neighbouring word
 
     @property
     def total(self) -> int:
@@ -206,6 +268,8 @@ class Cluster:
     def suggested_canonical(self, glossary: Glossary) -> str:
         if self.entry_id and self.entry_id in glossary.entries:
             return glossary.entries[self.entry_id].canonical
+        if self.hint:
+            return self.hint
         capitalized = [s for s, _ in self.spellings.most_common() if s[:1].isupper()]
         return (capitalized or [self.spellings.most_common(1)[0][0]])[0]
 
@@ -222,15 +286,24 @@ def _acronym(word: str) -> bool:
 def name_clusters(
     review: ReviewSession, glossary: Glossary, *, min_single: int = 3
 ) -> list[Cluster]:
-    """Groups of name-like spellings that may be one name, most useful first.
+    """Groups of spellings that may be one proper noun, most useful first.
 
-    A spelling is name-like if it is capitalized mid-sentence at least once (not a
-    short acronym) or is a known glossary spelling. All its occurrences, any case,
-    join the cluster. Spellings rejected as "not a name" are skipped everywhere.
-    Clusters with several spellings come first; a single spelling is offered only
-    if it occurs ``min_single`` times and is not already a glossary canonical.
+    A spelling is a candidate if no French or English dictionary knows it
+    ("tetsuwirm", "guip", "Bielda"), if it is a known glossary spelling, or if it is
+    an ordinary word that is written capitalized mid-sentence at least as often as
+    in lowercase ("Scorn", "Valérie"). Whisper capitalizes the start of each
+    decoded stretch, which can fall mid-line, so frequent words ("Je", "Le") never
+    count by their capital alone. All occurrences of a candidate, any case, join
+    its cluster. Spellings rejected as "not a name" are skipped everywhere. Unknown
+    spellings are offered even once; a capitalized ordinary word only with several
+    spellings or ``min_single`` occurrences. Larger clusters come first.
+
+    An occurrence starts ticked only if it is capitalized or unknown *and* close to
+    the suggested name (or already one of its known spellings).
     """
     lines = _visible(review)
+    langs = session_languages(review)
+    unknown: set[str] = set()
     seen: dict[str, list[tuple[str, Token]]] = {}
     name_like: set[str] = set()
     known: dict[str, str] = {}  # folded spelling -> entry id
@@ -239,24 +312,36 @@ def name_clusters(
         for k in e.variants:
             known[k] = e.id
     capital_start: set[str] = set()
-    lowercase: set[str] = set()
+    capital_mid: Counter = Counter()
+    lowercase: Counter = Counter()
+    checked: set[str] = set()
     for line in lines:
         for tok in tokens(line.text):
             f = tok.folded
             seen.setdefault(f, []).append((line.id, tok))
             if f in known:
                 name_like.add(f)
+            if tok.text not in checked:
+                checked.add(tok.text)
+                if not _acronym(tok.text) and not is_ordinary(tok.text, langs):
+                    unknown.add(f)
+                    name_like.add(f)
             if not tok.capitalized:
-                lowercase.add(f)
+                lowercase[f] += 1
             elif _acronym(tok.text):
                 continue
             elif _sentence_initial(line.text, tok):
                 capital_start.add(f)
             else:
-                name_like.add(f)
-    # Whisper capitalizes every line start, so a capitalized first word is name-like
-    # only if that spelling never appears in lowercase ("Donc" does, "Vugim" never).
-    name_like |= capital_start - lowercase
+                capital_mid[f] += 1
+    for f, n in capital_mid.items():
+        if n >= lowercase[f] and frequency(f, langs) < FUNCTION_WORD_ZIPF:
+            name_like.add(f)
+    # A capitalized first word is name-like only if that spelling never appears in
+    # lowercase ("Donc" does, "Vugim" never).
+    name_like |= {
+        f for f in capital_start - set(lowercase) if frequency(f, langs) < FUNCTION_WORD_ZIPF
+    }
     forms = [f for f in name_like if not glossary.is_rejected(f, None)]
     # Known glossary spellings seed clusters first, so a spelling rejected for an
     # entry is checked against that entry before it can join its cluster.
@@ -280,8 +365,11 @@ def name_clusters(
             heads.append((target, f))
         elif target.entry_id is None and f in known:
             target.entry_id = known[f]
+        if f in unknown:
+            target.unknown.add(f)
         for line_id, tok in seen[f]:
             target.spellings[tok.text] += 1
+            likely = tok.capitalized or f in unknown
             target.occurrences.append(
                 Occurrence(
                     line_id,
@@ -291,8 +379,8 @@ def name_clusters(
                     "",
                     target.entry_id,
                     CLUSTER,
-                    ambiguous=not tok.capitalized,
-                    preselected=tok.capitalized,
+                    ambiguous=not likely,
+                    preselected=likely,
                 )
             )
     out = []
@@ -302,14 +390,83 @@ def name_clusters(
             # A known name: worth a card only if some spelling still differs from it.
             if all(fold(s) == fold(canonical) for s in c.spellings):
                 continue
-        elif len(c.spellings) < 2 and c.total < min_single:
+        elif len(c.spellings) < 2 and c.total < min_single and not c.unknown:
             continue
         if f"cluster-dismissed|{c.key}" in review.state.dismissed:
             continue
+        if not c.entry_id and c.unknown:
+            c.hint = _glossary_hint(review, glossary, c)
+        _preselect(c, glossary, unknown)
         out.append(c)
-    # Several distinct spellings first, then by how often it is written as a name.
-    out.sort(key=lambda c: (-(len({fold(s) for s in c.spellings}) > 1), -c.capitalized))
+    # Most occurrences first: fixing those helps most.
+    out.sort(key=lambda c: (-c.total, -len({fold(s) for s in c.spellings})))
     return out
+
+
+def _preselect(c: Cluster, glossary: Glossary, unknown: set[str]) -> None:
+    """Tick only occurrences that are likely this name: capitalized or unknown, and
+    either a known spelling of it or close to the suggested name."""
+    name = c.suggested_canonical(glossary)
+    entry = glossary.entries.get(c.entry_id) if c.entry_id else None
+    spellings = {fold(name)} | (set(entry.variants) if entry else set())
+
+    def is_close(s: str) -> bool:
+        if fold(s) in spellings:
+            return True
+        if c.hint and fold(s) in unknown:
+            return True  # it already sounded like that name, with its neighbour
+        if s[:1].isupper():
+            return similarity(s, name) >= PRESELECT_SIMILARITY
+        # A lowercase word must also be *spelled* close, not only sound close:
+        # "guim" is Vugim, "attristants" is a word.
+        spelled = SequenceMatcher(None, fold(s), fold(name), autojunk=False).ratio()
+        return spelled >= PRESELECT_SIMILARITY
+
+    close = {s: is_close(s) for s in c.spellings}
+    c.occurrences = [
+        replace(
+            o,
+            preselected=(o.found[:1].isupper() or fold(o.found) in unknown) and close[o.found],
+            ambiguous=not (o.found[:1].isupper() or fold(o.found) in unknown),
+        )
+        for o in c.occurrences
+    ]
+
+
+def _glossary_hint(review: ReviewSession, glossary: Glossary, cluster: Cluster) -> str | None:
+    """A glossary name an unknown spelling sounds like, alone or with the word next
+    to it ("guip" in "vous guip" -> "Vugim")."""
+    best, best_score = None, SIMILARITY
+    for o in cluster.occurrences[:5]:
+        text = review.line(o.line_id).text
+        for entry in glossary.active_entries():
+            for target in [entry.canonical, *(v.spelling for v in entry.variants.values())]:
+                if glossary.is_rejected(o.found, entry.id):
+                    continue
+                start, end = fit_span(text, o.start, o.end, target)
+                score = span_score(tokens(text[start:end]), target)
+                if score >= best_score:
+                    best, best_score = entry.canonical, score
+    return best
+
+
+def fitted(review: ReviewSession, occurrence: Occurrence, canonical: str) -> Occurrence:
+    """``occurrence`` with its span fitted to ``canonical`` ("guip" -> "vous guip")."""
+    text = review.line(occurrence.line_id).text
+    start, end = fit_span(text, occurrence.start, occurrence.end, canonical)
+    if (start, end) == (occurrence.start, occurrence.end):
+        return occurrence
+    return Occurrence(
+        occurrence.line_id,
+        start,
+        end,
+        text[start:end],
+        occurrence.proposed,
+        occurrence.entry_id,
+        occurrence.generator,
+        occurrence.ambiguous,
+        occurrence.preselected,
+    )
 
 
 def apply_cluster(
@@ -333,6 +490,7 @@ def apply_cluster(
       of one correction batch.
     """
     canonical = " ".join(canonical.split())
+    chosen = [fitted(review, o, canonical) for o in chosen]
     batch_id = new_id()
     origin = {
         "type": "cluster",

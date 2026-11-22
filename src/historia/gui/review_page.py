@@ -3,6 +3,10 @@
 Thin view over ``review.session.ReviewSession``: every change goes through it, so
 the journal's validation applies to the GUI exactly as to the CLI and tests.
 
+The review is a pass on proper nouns, not a line-by-line proofreading (user
+review, 2026-11-22): later processing can read past a few wrong words, but not
+reconstruct a name it never heard. "Check names" leads; reading lines is optional.
+
 Keyboard (in the line table): Space play/stop this speaker, Shift+Space all
 speakers, Enter edit, R reviewed and next, U unclear, Ctrl+Z undo this line's
 last correction. In the editor: Ctrl+Enter save, Esc cancel.
@@ -15,7 +19,7 @@ import json
 from typing import Any
 
 from PySide6.QtCore import QEvent, QItemSelectionModel, QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtGui import QKeyEvent, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -48,13 +52,16 @@ from historia.review.effective import export_effective, raw_words
 from historia.review.flags import create_audit_sample, flags, load_audit_sample
 from historia.review.fold import EXCLUDE_REASONS, EffectiveLine
 from historia.review.glossary import KINDS, Glossary, GlossaryError
-from historia.review.matching import changed_phrases, fold, looks_like_name
+from historia.review.matching import changed_phrases, fold, looks_like_name, tokens
 from historia.review.session import ReviewError, ReviewSession, describe_event, open_review
 from historia.review.suggestions import (
     alt_readings,
     comparison_runs,
     known_variant_suggestions,
+    misheard_form_is_ambiguous,
+    name_clusters,
     occurrences,
+    ordinary_phrase,
 )
 from historia.storage.chronicle import Chronicle
 from historia.storage.vault import MANIFEST
@@ -108,8 +115,14 @@ class ReviewPage(QWidget):
         self.revision_label = QLabel("")
         top.addWidget(self.revision_label)
         top.addStretch()
-        self.names_button = QPushButton("Names…")
-        self.names_button.setToolTip("Name cards: fix every spelling of a name in one decision")
+        self.names_button = QPushButton("Check names…")
+        self.names_button.setToolTip(
+            "Start here: words the speech-to-text did not know, grouped by name. "
+            "Confirm or fix each name once; every place it was heard is corrected."
+        )
+        font = self.names_button.font()
+        font.setBold(True)
+        self.names_button.setFont(font)
         self.names_button.clicked.connect(self.open_names)
         self.suggestions_button = QPushButton("Suggestions…")
         self.suggestions_button.setToolTip("Known misheard names from the glossary")
@@ -195,11 +208,18 @@ class ReviewPage(QWidget):
         self.line_header.setWordWrap(True)
         v.addWidget(self.line_header)
 
-        v.addWidget(QLabel("Heard by speech-to-text (original, never changed):"))
+        self.raw_caption = QLabel("Heard by speech-to-text, before your corrections:")
+        v.addWidget(self.raw_caption)
         self.raw_label = QLabel("")
+        self.raw_label.setTextFormat(Qt.TextFormat.PlainText)
         self.raw_label.setWordWrap(True)
         self.raw_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(self.raw_label)
+        self.words_caption = QLabel(
+            "Click a word to hear it. <b style='color:#c05800'>Highlighted</b>: "
+            "possible name not checked yet."
+        )
+        v.addWidget(self.words_caption)
         self.words_label = QLabel("")
         self.words_label.setWordWrap(True)
         self.words_label.setToolTip("Click a word to hear it and select it (for Split).")
@@ -221,7 +241,9 @@ class ReviewPage(QWidget):
         self.alt_box.setVisible(False)
         v.addWidget(self.alt_box)
 
-        v.addWidget(QLabel("Corrected text:"))
+        v.addWidget(
+            QLabel("Text: fix names and words that change the meaning; small slips can stay.")
+        )
         self.editor = QPlainTextEdit()
         self.editor.setMaximumHeight(80)
         v.addWidget(self.editor)
@@ -311,6 +333,9 @@ class ReviewPage(QWidget):
 
         row = QHBoxLayout()
         self.reviewed_button = QPushButton("Reviewed (R)")
+        self.reviewed_button.setToolTip(
+            "Optional: mark a line you checked word by word (the audit sample uses it)"
+        )
         self.reviewed_button.clicked.connect(lambda: self.toggle_reviewed(advance=False))
         self.unclear_button = QPushButton("Unclear (U)")
         self.unclear_button.clicked.connect(self.toggle_unclear)
@@ -435,10 +460,12 @@ class ReviewPage(QWidget):
         self._update_banner()
         self._update_revision()
         self._update_suggestion_count()
+        cards = self._refresh_names()
         if self.model.rows:
             self.select_line(self.model.rows[0].id)
         self._set_status(
-            f"{len(self.model.rows)} lines. Space plays the selected line; R marks it reviewed."
+            f"{len(self.model.rows)} lines. Start with “Check names”: {cards} possible "
+            "name(s) to confirm. Reading every line is not needed. Space plays a line."
         )
 
     def close_review(self) -> None:
@@ -543,11 +570,8 @@ class ReviewPage(QWidget):
         if r is None:
             self.revision_label.setText("")
             return
-        lines = r.lines()
-        reviewed = sum(1 for x in lines if x.reviewed or x.excluded is not None)
-        self.revision_label.setText(
-            f"Revision {r.revision} · {reviewed}/{len(lines)} lines reviewed"
-        )
+        corrected = sum(1 for x in r.lines() if x.corrected)
+        self.revision_label.setText(f"Revision {r.revision} · {corrected} line(s) corrected")
 
     # -- selection -----------------------------------------------------------------------
 
@@ -606,6 +630,8 @@ class ReviewPage(QWidget):
         if line is None:
             for label in (self.line_header, self.raw_label, self.words_label, self.bounds_label):
                 label.setText("")
+            self.raw_caption.setVisible(False)
+            self.raw_label.setVisible(False)
             self.editor.setPlainText("")
             self.history_list.clear()
             self._pending_bounds = None
@@ -629,7 +655,12 @@ class ReviewPage(QWidget):
             f"{self.model.time_label(line.end_offset_ns)}"
             + (f" · {html.escape(', '.join(state))}" if state else "")
         )
-        self.raw_label.setText(html.escape(line.raw_text))
+        # The original is shown apart only once the line was corrected; before that
+        # the clickable words below are the original.
+        changed = line.text != line.raw_text
+        self.raw_caption.setVisible(changed)
+        self.raw_label.setVisible(changed)
+        self.raw_label.setText(line.raw_text)
         alt = self.model.alts.get(line.id)
         self.alt_box.setVisible(alt is not None)
         self.alt_use.setEnabled(writable)
@@ -660,14 +691,18 @@ class ReviewPage(QWidget):
 
     def _render_words(self, line: EffectiveLine) -> None:
         parts = []
+        spellings = self.model.name_spellings
+        plain = self.words_label.palette().color(QPalette.ColorRole.WindowText).name()
         for i, w in enumerate(raw_words(line)):
-            p = w.get("probability")
-            color = "#b35c00" if p is not None and p < 0.5 else "#1a4f8b"
-            weight = "bold" if i == self._word_index else "normal"
-            title = f"probability {p:.2f}" if p is not None else ""
+            word = w["text"].strip()
+            name = any(t.folded in spellings for t in tokens(word))
+            color = "#c05800" if name else plain
+            weight = "bold" if name or i == self._word_index else "normal"
+            underline = "underline" if i == self._word_index else "none"
+            title = "possible name: use Check names" if name else ""
             parts.append(
                 f'<a href="{i}" title="{title}" style="color:{color}; font-weight:{weight}; '
-                f'text-decoration:none">{html.escape(w["text"].strip())}</a>'
+                f'text-decoration:{underline}">{html.escape(word)}</a>'
             )
         self.words_label.setText(" ".join(parts) if parts else "<i>(no word timings)</i>")
 
@@ -789,6 +824,8 @@ class ReviewPage(QWidget):
     def set_glossary(self, glossary: Glossary | None) -> None:
         self.glossary = glossary
         self._update_suggestion_count()
+        if self.review is not None:
+            self._refresh_names()
 
     def _make_offer(self, line_id: str, before: str, event: dict[str, Any]) -> None:
         """After a text correction, offer to teach the glossary the name (ADR 0010)."""
@@ -797,14 +834,16 @@ class ReviewPage(QWidget):
         g = self.glossary
         for old, new in changed_phrases(before, event["after"]["text"]):
             entry = g.find_canonical(new)
-            if entry is None and not looks_like_name(new):
+            # A name is capitalized ("Bielna") or a word no dictionary knows
+            # ("tatzlwyrm"), or replaces one ("tetsuwirm").
+            name_like = looks_like_name(new) or not ordinary_phrase(new) or not ordinary_phrase(old)
+            if entry is None and not name_like:
                 continue
             if entry is not None and fold(old) in entry.variants:
                 continue  # already known: nothing to learn
-            # A lowercase misheard form ("marathon") is probably also an ordinary word.
-            # Lowercase uses of a capitalized form ("la sérine" vs "Sérine") are always
-            # treated as ambiguous by the suggestion engine, so they need no mark here.
-            lower_elsewhere = not old[:1].isupper()
+            # A lowercase misheard form made of ordinary words ("marathon") is probably
+            # also meant literally elsewhere; "vous guip" is not.
+            lower_elsewhere = misheard_form_is_ambiguous(old)
             self._offer = {
                 "line_id": line_id,
                 "old": old,
@@ -814,14 +853,15 @@ class ReviewPage(QWidget):
             }
             if entry is not None:
                 self.offer_label.setText(
-                    f"Add “{old}” to the glossary as a misheard form of <b>{entry.canonical}</b>?"
+                    f"Add “{html.escape(old)}” to the glossary as a misheard form of "
+                    f"<b>{html.escape(entry.canonical)}</b>?"
                 )
                 self.offer_kind.setCurrentText(entry.kind)
                 self.offer_kind.setEnabled(False)
             else:
                 self.offer_label.setText(
-                    f"“<b>{new}</b>” looks like a name. Add it to the glossary, with “{old}” "
-                    "as a misheard form?"
+                    f"“<b>{html.escape(new)}</b>” looks like a name. Add it to the glossary, "
+                    f"with “{html.escape(old)}” as a misheard form?"
                 )
                 self.offer_kind.setEnabled(True)
             self.offer_ambiguous.setChecked(lower_elsewhere)
@@ -862,6 +902,7 @@ class ReviewPage(QWidget):
         self.glossary_strip.setVisible(False)
         self._set_status(f"Glossary: {offer['new']} ← {offer['old']}.")
         self._update_suggestion_count()
+        self._refresh_names()
         if find:
             self.find_entry(entry_id, spellings=[offer["old"]])
 
@@ -878,8 +919,25 @@ class ReviewPage(QWidget):
         for b in (self.names_button, self.suggestions_button, self.glossary_button):
             b.setEnabled(enabled if b is not self.glossary_button else self.glossary is not None)
 
+    def _refresh_names(self) -> int:
+        """Recompute the name cards (about a second on a 4-hour session): the count on
+        "Check names" and which words to highlight. Returns the number of cards."""
+        if self.review is None or self.glossary is None:
+            self.model.name_spellings = set()
+            self.names_button.setText("Check names…")
+            return 0
+        clusters = name_clusters(self.review, self.glossary)
+        self.model.name_spellings = {fold(s) for c in clusters for s in c.spellings}
+        self.model.refresh()
+        self.names_button.setText(f"Check names ({len(clusters)})…" if clusters else "Check names…")
+        line = self.selected_line()
+        if line is not None:
+            self._render_words(line)
+        return len(clusters)
+
     def _after_bulk(self) -> None:
         keep = self._line_id
+        self._refresh_names()
         self._refresh_flags()
         self.model.refresh()
         self._line_id = None

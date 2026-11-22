@@ -92,16 +92,48 @@ def test_reviewed_advances_and_undo_is_a_new_revision(qtbot, services, reviewing
     w.close()
 
 
-def test_filter_not_reviewed_and_search_ignore_accents(qtbot, services, reviewing) -> None:
-    chronicle, _, _ = reviewing
+def test_names_lead_the_review_and_search_ignores_accents(qtbot, services, tmp_path) -> None:
+    """User review (2026-11-22): every line listed as "not reviewed" was infeasible;
+    the review starts from the names the STT did not know."""
+    texts = [
+        "Sérine ouvre la porte du vaisseau",
+        "on passe en hyperespace avec Marata",
+        "demain on court un marathon",
+    ]
+    chronicle, _ = reviewable_session(tmp_path, texts)
     w = _open(qtbot, services, chronicle)
     page = w.review_page
+    assert "lines reviewed" not in page.revision_label.text()
+    assert page.names_button.text().startswith("Check names (")
     page.search_edit.setText("serine")
     assert [x.text for x in page.model.rows] == ["Sérine ouvre la porte du vaisseau"]
     page.search_edit.setText("")
-    page.filter_combo.setCurrentText("Not reviewed")
-    _press(qtbot, page.table, Qt.Key.Key_R)
-    assert page.model.rowCount() == 2
+    page.filter_combo.setCurrentText("Names to check")
+    texts = [x.text for x in page.model.rows]
+    assert texts == ["on passe en hyperespace avec Marata"]  # "Marata" is no French word
+    assert "◆" in page.model.data(page.model.index(0, 3))
+    page.select_line(page.model.rows[0].id)
+    assert "#c05800" in page.words_label.text()  # the unknown name is highlighted
+    w.close()
+
+
+def test_original_shown_as_plain_text_only_once_corrected(qtbot, services, tmp_path) -> None:
+    """User review: "qu'on" was displayed as "qu&#x27;on", and an uncorrected line
+    showed the same sentence twice, as if a correction were suggested."""
+    chronicle, _ = reviewable_session(tmp_path, ["les trucs qu'on vous a vus", "oui", "non"])
+    prefs = services.settings.load()
+    prefs.reviewer_name = "Ana"
+    services.settings.save(prefs)
+    w = _open(qtbot, services, chronicle)
+    page = w.review_page
+    page.select_line(next(x.id for x in page.model.rows if x.text.startswith("les trucs")))
+    assert page.raw_label.isHidden() and page.raw_caption.isHidden()
+    assert "&#x27;" not in page.words_label.text().replace("&#x27;on", "")  # html only
+    page.editor.setPlainText("les trucs qu'on vous a vus hier")
+    page.save_text()
+    assert not page.raw_label.isHidden()
+    assert page.raw_label.text() == "les trucs qu'on vous a vus"
+    assert page.raw_label.textFormat() == Qt.TextFormat.PlainText
     w.close()
 
 
@@ -209,7 +241,7 @@ def test_audit_sample_and_flagged_filters(qtbot, services, reviewing) -> None:
     assert page.filter_combo.currentText() == "Audit sample"
     assert page.model.rowCount() == 3 and "◎" in page.model.data(page.model.index(0, 3))
     assert not page.audit_button.isEnabled()
-    page.filter_combo.setCurrentText("Flagged")
+    page.filter_combo.setCurrentText("Bleed")
     assert page.model.rowCount() == 0  # nothing suspicious in the synthetic session
     w.close()
 

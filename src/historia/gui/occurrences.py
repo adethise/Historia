@@ -37,6 +37,8 @@ from historia.review.suggestions import (
     apply_cluster,
     apply_occurrences,
     dismiss_cluster,
+    fitted,
+    misheard_form_is_ambiguous,
     name_clusters,
 )
 
@@ -100,6 +102,16 @@ class OccurrenceTable(QTableWidget):
         self.blockSignals(False)
         self.changed.emit()
 
+    def replace_items(self, items: list[Occurrence]) -> None:
+        """Same rows with new spans (the name being typed changed): ticks are kept."""
+        checked = set(self.checked_rows())
+        self.set_occurrences(items)
+        self.blockSignals(True)
+        for r in range(self.rowCount()):
+            self.set_checked(r, r in checked)
+        self.blockSignals(False)
+        self.changed.emit()
+
     def checked_rows(self) -> list[int]:
         return [
             r
@@ -115,11 +127,10 @@ class OccurrenceTable(QTableWidget):
             Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
         )
 
-    def set_spelling_checked(self, spelling: str, checked: bool) -> None:
+    def set_rows_checked(self, rows: list[int], checked: bool) -> None:
         self.blockSignals(True)
-        for r, o in enumerate(self.items):
-            if o.found == spelling:
-                self.set_checked(r, checked)
+        for r in rows:
+            self.set_checked(r, checked)
         self.blockSignals(False)
         self.changed.emit()
 
@@ -231,20 +242,22 @@ class NamesDialog(QDialog):
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
-        self.setWindowTitle("Names in this session")
+        self.setWindowTitle("Check names")
         self.resize(1100, 600)
         self.review = review
         self.glossary = glossary
         self.author = author
         self.clusters: list[Cluster] = []
         v = QVBoxLayout(self)
-        v.addWidget(
-            QLabel(
-                "Spellings that may be the same name are grouped. Pick the right spelling, "
-                "untick spellings or rows that are something else, and apply: the glossary "
-                "learns the name and its misheard forms, and every ticked row is corrected."
-            )
+        intro = QLabel(
+            "Words the speech-to-text did not know, or wrote like names, grouped when they "
+            "sound alike. For each card: listen (double-click a row), type the right "
+            "spelling, untick rows that are something else, and apply. The glossary "
+            "learns the name and its misheard forms, so later sessions get it right. "
+            "A name heard as two words (“vous guip” for “Vugim”) is fixed as a whole."
         )
+        intro.setWordWrap(True)
+        v.addWidget(intro)
         split = QSplitter(Qt.Orientation.Horizontal)
         self.card_list = QListWidget()
         self.card_list.currentRowChanged.connect(self._show_card)
@@ -255,6 +268,7 @@ class NamesDialog(QDialog):
         row.addWidget(QLabel("Correct spelling"))
         self.canonical = QComboBox()
         self.canonical.setEditable(True)
+        self.canonical.currentTextChanged.connect(self._retarget)
         row.addWidget(self.canonical, 1)
         row.addWidget(QLabel("Kind"))
         self.kind = QComboBox()
@@ -272,13 +286,22 @@ class NamesDialog(QDialog):
         self.summary = QLabel("")
         row.addWidget(self.summary, 1)
         self.not_name_button = QPushButton("Not a name")
-        self.not_name_button.setToolTip("Remember (in every session) that these are not names")
+        self.not_name_button.setToolTip(
+            "Ordinary words, correctly heard: remember it in every session, ask no more"
+        )
         self.not_name_button.clicked.connect(self.not_a_name)
-        self.apply_button = QPushButton("Apply")
+        self.skip_button = QPushButton("Skip")
+        self.skip_button.setToolTip("Decide later")
+        self.skip_button.clicked.connect(self.skip)
+        self.apply_button = QPushButton("Apply this spelling")
+        self.apply_button.setToolTip(
+            "The glossary learns the name; ticked rows are corrected. If the spelling "
+            "heard is already right, this just confirms the name."
+        )
         self.apply_button.clicked.connect(self.apply)
         close = QPushButton("Close")
         close.clicked.connect(self.reject)
-        for b in (self.not_name_button, self.apply_button, close):
+        for b in (self.not_name_button, self.skip_button, self.apply_button, close):
             row.addWidget(b)
         cv.addLayout(row)
         self.status = QLabel("")
@@ -338,12 +361,29 @@ class NamesDialog(QDialog):
             self.spelling_list.addItem(item)
         self.spelling_list.blockSignals(False)
         self.table.set_occurrences(c.occurrences)
+        self._retarget()
         self.status.setText("")
 
+    def _retarget(self, *_args: object) -> None:
+        """Show which words each row would replace with the spelling being typed."""
+        c = self.current()
+        name = self.canonical.currentText().strip()
+        if c is None or not name or len(self.table.items) != len(c.occurrences):
+            return
+        self.table.replace_items([fitted(self.review, o, name) for o in c.occurrences])
+
+    def skip(self) -> None:
+        row = self.card_list.currentRow()
+        if row + 1 < self.card_list.count():
+            self.card_list.setCurrentRow(row + 1)
+
     def _spelling_toggled(self, item: QListWidgetItem) -> None:
-        self.table.set_spelling_checked(
-            item.data(Qt.ItemDataRole.UserRole), item.checkState() == Qt.CheckState.Checked
-        )
+        c = self.current()
+        if c is None:
+            return
+        spelling = item.data(Qt.ItemDataRole.UserRole)
+        rows = [r for r, o in enumerate(c.occurrences) if o.found == spelling]
+        self.table.set_rows_checked(rows, item.checkState() == Qt.CheckState.Checked)
 
     def set_spelling(self, spelling: str, checked: bool) -> None:
         for i in range(self.spelling_list.count()):
@@ -365,8 +405,12 @@ class NamesDialog(QDialog):
         canonical = self.canonical.currentText().strip()
         if c is None or not author or not canonical:
             return None
-        chosen = self.table.chosen()
-        ambiguous = {o.found for o in chosen if not o.found[:1].isupper()}
+        chosen = [c.occurrences[r] for r in self.table.checked_rows()]
+        ambiguous = {
+            fitted(self.review, o, canonical).found
+            for o in chosen
+            if misheard_form_is_ambiguous(fitted(self.review, o, canonical).found)
+        }
         try:
             result = apply_cluster(
                 self.review,

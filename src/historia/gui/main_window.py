@@ -88,8 +88,8 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(self.tabs)
         self.record_page.set_chronicle(chronicle)
         self.sessions_page.set_chronicle(chronicle)
+        self._open_glossary(chronicle)  # first: the review's name cards need it
         self.review_page.set_chronicle(chronicle)
-        self._open_glossary(chronicle)
         pending = self.sessions_page.needs_recovery()
         if pending and ui_confirm(
             self.services,

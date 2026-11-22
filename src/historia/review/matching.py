@@ -148,3 +148,45 @@ def similarity(a: str, b: str) -> float:
         SequenceMatcher(None, fa, fb, autojunk=False).ratio(),
         SequenceMatcher(None, pa, pb, autojunk=False).ratio() if pa and pb else 0.0,
     )
+
+
+# -- fitting a correction to the words it replaces ---------------------------------------
+
+EXTEND_MIN = 0.7  # a neighbouring word joins the span only if the result is this close
+EXTEND_GAIN = 0.1  # ...and closer than the single word by this much
+
+
+def span_score(toks: list[Token], target: str) -> float:
+    """How close a run of heard words sounds to ``target`` (0..1)."""
+    target_toks = tokens(target)
+    if not toks or not target_toks:
+        return 0.0
+    heard = "".join(t.folded for t in toks)
+    want = "".join(t.folded for t in target_toks)
+    heard_ph = "".join(phonetic(t.text) for t in toks)
+    want_ph = "".join(phonetic(t.text) for t in target_toks)
+    return max(
+        SequenceMatcher(None, heard, want, autojunk=False).ratio(),
+        SequenceMatcher(None, heard_ph, want_ph, autojunk=False).ratio()
+        if heard_ph and want_ph
+        else 0.0,
+    )
+
+
+def fit_span(text: str, start: int, end: int, target: str) -> tuple[int, int]:
+    """The span of ``text`` to replace with ``target``, starting from the heard word
+    at ``[start, end)``: a neighbouring word joins it when the joined words sound
+    clearly more like the target ("vous guip" -> "Vugim")."""
+    toks = tokens(text)
+    inside = [i for i, t in enumerate(toks) if t.start >= start and t.end <= end]
+    if not inside:
+        return start, end
+    lo, hi = inside[0], inside[-1]
+    best, best_score = (start, end), span_score(toks[lo : hi + 1], target)
+    for a, b in ((lo - 1, hi), (lo, hi + 1), (lo - 1, hi + 1)):
+        if a < 0 or b >= len(toks):
+            continue
+        score = span_score(toks[a : b + 1], target)
+        if score >= EXTEND_MIN and score > best_score + EXTEND_GAIN:
+            best, best_score = (toks[a].start, toks[b].end), score
+    return best

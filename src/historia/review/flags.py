@@ -1,9 +1,12 @@
 """Flags that point a reviewer at likely problems, and the audit sample.
 
 Flags are hints, never decisions: they change no text and exclude nothing. The
-design study measured that confidence misses most name errors (names are
-misheard *confidently*), so low confidence is a secondary flag; names are
-handled by name cards and glossary suggestions.
+only flag is bleed (the same words on two people's microphones at once).
+Low-confidence words were flagged until the first real review (2026-11-22):
+confidence misses most name errors (names are misheard *confidently*) and the
+flags read as random noise, so names are handled by the noun pass instead
+(``suggestions.name_clusters``). Lines longer than 15 s are no longer flagged:
+sentence lines may last up to 20 s by design (ADR 0012).
 
 The audit sample is a seeded random set of lines, stored once next to the review
 base (``corrections/audit-sample.json``), so the same lines are offered after a
@@ -22,14 +25,11 @@ from typing import Any
 from historia.core.clock import iso_utc
 from historia.review.base import corrections_dir
 from historia.review.fold import EffectiveLine
-from historia.review.matching import fold, tokens
+from historia.review.matching import tokens
 from historia.review.session import ReviewError, ReviewSession
 from historia.storage.atomic import write_new_file
 from historia.storage.journal import dumps
 
-LOW_PROBABILITY = 0.3
-MIN_CONTENT_LETTERS = 4
-LONG_LINE_NS = 15_000_000_000
 BLEED_SIMILARITY = 0.75
 BLEED_MIN_WORDS = 3
 AUDIT_FILE = "audit-sample.json"
@@ -38,7 +38,7 @@ DEFAULT_AUDIT_SIZE = 100
 
 @dataclass(frozen=True)
 class Flag:
-    kind: str  # "bleed", "low_confidence", "long"
+    kind: str  # "bleed"
     detail: str
     other_line_id: str | None = None
 
@@ -54,20 +54,6 @@ def flags(review: ReviewSession) -> dict[str, list[Flag]]:
 
     def add(line_id: str, flag: Flag) -> None:
         out.setdefault(line_id, []).append(flag)
-
-    for line in lines:
-        low = [
-            w["text"].strip()
-            for w in line.base.get("words") or []
-            if w.get("probability") is not None
-            and w["probability"] < LOW_PROBABILITY
-            and len(fold(w["text"].strip())) >= MIN_CONTENT_LETTERS
-            and line.start_offset_ns <= w["start_offset_ns"] < line.end_offset_ns
-        ]
-        if low and not line.reviewed and not line.corrected:
-            add(line.id, Flag("low_confidence", "uncertain words: " + ", ".join(low[:5])))
-        if line.end_offset_ns - line.start_offset_ns > LONG_LINE_NS:
-            add(line.id, Flag("long", "longer than 15 s: may hide a pause or another voice"))
 
     # Bleed: the same words on two people's tracks at the same time.
     ordered = sorted(lines, key=lambda x: x.start_offset_ns)

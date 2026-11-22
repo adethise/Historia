@@ -205,3 +205,48 @@ def test_comparison_checkbox_adds_the_flag(qtbot, services, world) -> None:
     sp.compare_check.setChecked(True)
     assert "--glossary-hotwords" in sp.transcribe_command(vault.id)
     w.close()
+
+
+def test_lowercase_creature_name_is_offered_to_the_glossary(qtbot, services, tmp_path) -> None:
+    """User example: "tetsuwirm" -> "tatzlwyrm" is a name though not capitalized."""
+    chronicle, _ = scripted_session(tmp_path, [("Alice", "un tetsuwirm qui apparaît")])
+    prefs = services.settings.load()
+    prefs.reviewer_name = "Ana"
+    services.settings.save(prefs)
+    w = MainWindow(services)
+    qtbot.addWidget(w)
+    w.show()
+    w.open_chronicle(chronicle)
+    page = w.review_page
+    w.tabs.setCurrentWidget(page)
+    qtbot.waitUntil(lambda: page.model.rowCount() == 1)
+    page.editor.setPlainText("un tatzlwyrm qui apparaît")
+    page.save_text()
+    assert page.glossary_strip.isVisible() and "tatzlwyrm" in page.offer_label.text()
+    assert not page.offer_ambiguous.isChecked()  # "tetsuwirm" is no ordinary word
+    w.close()
+
+
+def test_name_card_shows_and_fixes_a_name_heard_as_two_words(qtbot, services, tmp_path) -> None:
+    """User example: "vous guip" -> "Vugim"."""
+    chronicle, _ = scripted_session(
+        tmp_path, [("Alice", "on retourne voir vous guip demain"), ("Bob", "allons à Vugim")]
+    )
+    prefs = services.settings.load()
+    prefs.reviewer_name = "Ana"
+    services.settings.save(prefs)
+    w = MainWindow(services)
+    qtbot.addWidget(w)
+    w.open_chronicle(chronicle)
+    page = w.review_page
+    qtbot.waitUntil(lambda: page.model.rowCount() == 2)
+    page.glossary.add_entry("Vugim", "place", "Ana")
+    dialog = page.open_names()
+    row = next(i for i, c in enumerate(dialog.clusters) if "guip" in c.spellings)
+    dialog.card_list.setCurrentRow(row)
+    assert dialog.canonical.currentText() == "Vugim"
+    assert "«vous guip»" in dialog.table.item(0, 3).text()
+    result = dialog.apply()
+    assert result, dialog.status.text()
+    assert "on retourne voir Vugim demain" in _texts(page)
+    w.close()

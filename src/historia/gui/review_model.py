@@ -9,18 +9,19 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelInd
 from PySide6.QtGui import QBrush, QColor
 
 from historia.review.fold import EffectiveLine
+from historia.review.matching import tokens
 from historia.review.session import ReviewSession
 
 COLUMNS = ("Time", "Speaker", "Text", "Marks")
 FILTERS = (
     "All",
-    "Not reviewed",
-    "Flagged",
-    "Alt readings",
-    "Audit sample",
+    "Names to check",
     "Corrected",
     "Unclear",
     "Excluded",
+    "Bleed",
+    "Alt readings",
+    "Audit sample",
 )
 Index = QModelIndex | QPersistentModelIndex
 
@@ -38,9 +39,15 @@ def clock(ns: int) -> str:
 
 
 def marks(
-    line: EffectiveLine, flagged: bool = False, audit: bool = False, alt: bool = False
+    line: EffectiveLine,
+    flagged: bool = False,
+    audit: bool = False,
+    alt: bool = False,
+    names: bool = False,
 ) -> str:
     out = []
+    if names:
+        out.append("◆")
     if flagged:
         out.append("⚑")
     if alt:
@@ -72,6 +79,8 @@ class LinesModel(QAbstractTableModel):
         self.line_flags: dict[str, list] = {}  # line id -> review.flags.Flag
         self.audit: set[str] = set()  # line ids in the audit sample
         self.alts: dict[str, Any] = {}  # line id -> AltReading from a comparison run
+        self.name_spellings: set[str] = set()  # folded spellings still to check
+        self.names: dict[str, list[str]] = {}  # line id -> its spellings still to check
         self._names: dict[str, str] = {}
         self._rec_offset = 0
 
@@ -89,8 +98,19 @@ class LinesModel(QAbstractTableModel):
 
     def refresh(self) -> None:
         self.beginResetModel()
+        self._find_names()
         self.rows = self._filtered() if self.review is not None else []
         self.endResetModel()
+
+    def _find_names(self) -> None:
+        """Which lines still contain a spelling from an unchecked name card."""
+        self.names = {}
+        if self.review is None or not self.name_spellings:
+            return
+        for line in self.review.lines(include_excluded=False):
+            found = [t.text for t in tokens(line.text) if t.folded in self.name_spellings]
+            if found:
+                self.names[line.id] = found
 
     def _filtered(self) -> list[EffectiveLine]:
         assert self.review is not None
@@ -102,9 +122,9 @@ class LinesModel(QAbstractTableModel):
                     continue
             elif line.excluded is not None:
                 continue
-            if self.filter == "Not reviewed" and line.reviewed:
+            if self.filter == "Names to check" and line.id not in self.names:
                 continue
-            if self.filter == "Flagged" and line.id not in self.line_flags:
+            if self.filter == "Bleed" and line.id not in self.line_flags:
                 continue
             if self.filter == "Alt readings" and line.id not in self.alts:
                 continue
@@ -165,10 +185,16 @@ class LinesModel(QAbstractTableModel):
             if col == 2:
                 return line.raw_text if self.show_raw else line.text
             return marks(
-                line, line.id in self.line_flags, line.id in self.audit, line.id in self.alts
+                line,
+                line.id in self.line_flags,
+                line.id in self.audit,
+                line.id in self.alts,
+                line.id in self.names,
             )
         if role == Qt.ItemDataRole.ToolTipRole and col == 2 and line.text != line.raw_text:
             return f"Heard as: {line.raw_text}"
+        if role == Qt.ItemDataRole.ToolTipRole and col == 3 and line.id in self.names:
+            return "Possible names to check: " + ", ".join(self.names[line.id])
         if role == Qt.ItemDataRole.ForegroundRole and line.excluded is not None:
             return QBrush(QColor("gray"))
         if role == Qt.ItemDataRole.UserRole:

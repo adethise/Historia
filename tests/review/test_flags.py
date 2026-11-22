@@ -39,14 +39,11 @@ def test_bleed_pair_is_flagged_and_marking_it_keeps_raw(tmp_path: Path) -> None:
         assert not any(x.kind == "bleed" for x in flags(r).get(bob_copy.id, []))
 
 
-def test_low_confidence_content_words_are_flagged_until_reviewed(tmp_path: Path) -> None:
+def test_confident_or_not_words_raise_no_flag(tmp_path: Path) -> None:
+    """User review (2026-11-22): low-confidence word flags read as random noise."""
     _, vault = scripted_session(tmp_path, [("Alice", "le ?vaisseau ?a décollé")])
-    with ReviewSession(vault, FakeClock()) as r:
-        line = r.lines()[0]
-        (flag,) = flags(r)[line.id]
-        assert flag.kind == "low_confidence" and flag.detail == "uncertain words: vaisseau"
-        r.mark_reviewed(line.id, True, ME)  # the reviewer listened: words were right
-        assert line.id not in flags(r)
+    with ReviewSession(vault, FakeClock(), write=False) as r:
+        assert flags(r) == {}
 
 
 def test_audit_sample_is_stable_and_spread(tmp_path: Path) -> None:
