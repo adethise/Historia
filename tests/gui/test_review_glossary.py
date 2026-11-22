@@ -329,3 +329,49 @@ def test_odd_words_are_cleared_together_and_fix_line_opens_the_editor(
     assert not any("Nasashi" in c.spellings for c in dialog.clusters)  # cards rebuilt
     assert page.names_button.text() == "Check names…"
     w.close()
+
+
+def test_fixing_a_line_from_odd_words_keeps_the_list_where_it_was(
+    qtbot, services, tmp_path
+) -> None:
+    """User report: fixing a line from the odd-words list reset its selection.
+    Ticks, the screen and the position survive; the fixed word leaves the list and
+    the next one is selected."""
+    chronicle, _ = scripted_session(
+        tmp_path,
+        [
+            ("Alice", "tu es attirément tenu par un gros pignon"),
+            ("Bob", "une couleuration elle est consommable"),
+            ("Alice", "on enlevoit le trait de compétence"),
+            ("Bob", "ok fionnes alors"),
+        ],
+    )
+    prefs = services.settings.load()
+    prefs.reviewer_name = "Ana"
+    services.settings.save(prefs)
+    w = MainWindow(services)
+    qtbot.addWidget(w)
+    w.show()
+    w.open_chronicle(chronicle)
+    w.tabs.setCurrentWidget(w.review_page)
+    page = w.review_page
+    qtbot.waitUntil(lambda: page.model.rowCount() == 4)
+    dialog = page.open_names()
+    dialog.show_odd_words()
+    table = dialog.odd_table
+    found = [o.found for o in table.items]
+    table.set_checked(found.index("fionnes"), False)
+    row = found.index("couleuration")
+    table.setCurrentCell(row, 0)
+    dialog.odd_fix_button.click()
+    assert "couleuration" in page.selected_line().text
+    page.editor.setPlainText("une coloration elle est consommable")
+    page.save_text()
+
+    assert dialog.on_odd_words() and dialog.pages.currentIndex() == 1
+    after = [o.found for o in table.items]
+    assert "couleuration" not in after and len(after) == len(found) - 1
+    assert table.currentRow() == min(row, len(after) - 1)  # the next word
+    unticked = {after[r] for r in range(len(after)) if r not in table.checked_rows()}
+    assert unticked == {"fionnes"}
+    w.close()

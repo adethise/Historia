@@ -379,6 +379,8 @@ class NamesDialog(QDialog):
         keep_row = self.card_list.currentRow()
         keep = self.current()
         keep_key = keep.key if keep else ("odd" if self.on_odd_words() else None)
+        odd_state = self._odd_state()
+        typed = self.canonical.currentText()
         self.clusters = name_clusters(self.review, self.glossary)
         self.likely = [c for c in self.clusters if c.likely]
         self.odd = [c for c in self.clusters if not c.likely]
@@ -396,9 +398,7 @@ class NamesDialog(QDialog):
             item.setToolTip("Lowercase words heard once: scan and clear them in one pass")
             self.card_list.addItem(item)
         self.card_list.blockSignals(False)
-        self.odd_table.set_occurrences(
-            [replace(c.occurrences[0], preselected=True) for c in self.odd]
-        )
+        self._set_odd(odd_state)
         rows = [c.key for c in self.likely] + (["odd"] if self.odd else [])
         if not rows:
             self.pages.setCurrentIndex(0)
@@ -409,6 +409,34 @@ class NamesDialog(QDialog):
         row = rows.index(keep_key) if keep_key in rows else min(max(keep_row, 0), len(rows) - 1)
         self.card_list.setCurrentRow(row)
         self._show_card(row)
+        if keep is not None and rows[row] == keep.key and typed.strip():
+            self.canonical.setCurrentText(typed)  # same card: keep the spelling typed
+
+    def _odd_state(self) -> tuple[set[str], str | None, int, int]:
+        """What the reviewer did on the odd-words list: unticked words, the selected
+        row (by card key and position), and the scroll position."""
+        table = self.odd_table
+        unticked = {
+            self.odd[r].key
+            for r in range(min(table.rowCount(), len(self.odd)))
+            if r not in set(table.checked_rows())
+        }
+        row = table.currentRow()
+        key = self.odd[row].key if 0 <= row < len(self.odd) else None
+        return unticked, key, row, table.verticalScrollBar().value()
+
+    def _set_odd(self, state: tuple[set[str], str | None, int, int]) -> None:
+        """Rebuild the odd-words list, keeping ticks, selection and scroll: a word
+        fixed with "Fix line" leaves the list and the next one is selected."""
+        unticked, key, row, scroll = state
+        table = self.odd_table
+        table.set_occurrences(
+            [replace(c.occurrences[0], preselected=c.key not in unticked) for c in self.odd]
+        )
+        keys = [c.key for c in self.odd]
+        if keys and row >= 0:
+            table.setCurrentCell(keys.index(key) if key in keys else min(row, len(keys) - 1), 0)
+        table.verticalScrollBar().setValue(scroll)
 
     def current(self) -> Cluster | None:
         """The selected likely-name card (None on the odd-words entry)."""
