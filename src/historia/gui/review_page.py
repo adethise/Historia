@@ -875,9 +875,10 @@ class ReviewPage(QWidget):
             if not tokens(new) or not tokens(old):
                 continue  # a word removed (or added) alone teaches no name
             entry = g.find_canonical(new)
-            # A name is capitalized ("Bielna") or a word no dictionary knows
-            # ("tatzlwyrm"), or replaces one ("tetsuwirm").
-            name_like = looks_like_name(new) or not ordinary_phrase(new) or not ordinary_phrase(old)
+            # The corrected text decides: a name is capitalized ("Bielna") or a word
+            # no dictionary knows ("tatzlwyrm"). An unknown misheard form alone says
+            # nothing: "à la garnière" -> "le gardien" is an ordinary fix.
+            name_like = looks_like_name(new) or not ordinary_phrase(new)
             if entry is None and not name_like:
                 continue
             if entry is not None and fold(old) in entry.variants:

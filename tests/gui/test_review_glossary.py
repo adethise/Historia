@@ -437,3 +437,32 @@ def test_deleting_words_offers_nothing_to_the_glossary(qtbot, services, tmp_path
     page.save_text()
     assert page.glossary_strip.isVisible() and "tatzlwyrm" in page.offer_label.text()
     w.close()
+
+
+def test_ordinary_words_replacing_an_unknown_one_are_no_name(qtbot, services, tmp_path) -> None:
+    """User report (2026-11-23): "à la garnière" -> "Le gardien" was offered as a name."""
+    chronicle, _ = scripted_session(
+        tmp_path,
+        [
+            ("Alice", "à la garnière est vraiment très bon"),
+            ("Alice", "une couleuration elle est consommable"),
+        ],
+    )
+    prefs = services.settings.load()
+    prefs.reviewer_name = "Ana"
+    services.settings.save(prefs)
+    w = MainWindow(services)
+    qtbot.addWidget(w)
+    w.show()
+    w.open_chronicle(chronicle)
+    page = w.review_page
+    w.tabs.setCurrentWidget(page)
+    qtbot.waitUntil(lambda: page.model.rowCount() == 2)
+    rows = [x.id for x in page.model.rows]
+    fixes = ("Le gardien est vraiment très bon", "une coloration elle est consommable")
+    for line_id, fixed in zip(rows, fixes, strict=True):
+        page.select_line(line_id)
+        page.editor.setPlainText(fixed)
+        page.save_text()
+        assert not page.glossary_strip.isVisible(), fixed
+    w.close()

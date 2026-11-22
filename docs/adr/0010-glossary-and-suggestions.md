@@ -180,8 +180,11 @@ for Bielna, *tetsuwirm* for tatzlwyrm, *vous guip* for Vugim. So:
   card is rejected for that entry and never offered as it again. If no dictionary
   knows it, it can still be a different name, so it may get a card of its own.
 - **The correction flow learns lowercase names too.** The "add to glossary" offer
-  appears when the new or the old spelling is not an ordinary word
-  (*tetsuwirm* → *tatzlwyrm*), not only when it is capitalized. The
+  appears when the new spelling is not an ordinary word
+  (*tetsuwirm* → *tatzlwyrm*), not only when it is capitalized. Only the
+  corrected text decides (amended 2026-11-23): an unknown misheard form
+  replaced by ordinary words (*à la garnière* → *le gardien*) is an ordinary
+  fix, and a removed word offers nothing. The
   "ordinary word" mark is proposed only for a lowercase misheard form made of
   ordinary words (*marathon*), not for *vous guip*.
 
