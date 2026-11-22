@@ -193,17 +193,43 @@ Fantasy names will often be misspelled: correct them in the **Review** tab
 ## 8. Reviewing and correcting a transcript
 
 The **Review** tab (or **Review selected** on the Sessions tab) shows a
-transcribed session line by line. Corrections never change the recordings or
-the original transcription: they are stored separately, with who made them,
-when and why, and every change can be undone.
+transcribed session one sentence per line. Corrections never change the
+recordings or the original transcription: they are stored separately, with who
+made them, when and why, and every change can be undone.
+
+**What a review is for.** Fixing **proper nouns**: names of characters, places,
+creatures, items. Later analysis can read past a few wrong words in a sentence,
+but it cannot guess a name it never heard. You do **not** need to read or mark
+every line.
+
+**1. Check names (start here).** The **Check names (N)** button lists words the
+speech-to-text did not know (no French or English dictionary has them), grouped
+when they sound alike: *Vugim, Wugim, Vouguim, guim…* on one card. For each card:
+- double-click a row (or Space) to hear it;
+- type or pick the right spelling, and choose a kind;
+- untick the rows that are something else;
+- **Apply this spelling**: the glossary learns the name and its misheard forms,
+  and every ticked row is corrected. If the spelling heard was already right,
+  this just confirms the name;
+- **Not a name**: ordinary words, correctly heard. Remembered in every session;
+- **Skip**: decide later.
+
+A name heard as two words is fixed as a whole: for *on va voir vous guip*,
+typing *Vugim* replaces *vous guip*. The row shows exactly which words it will
+replace. Only spellings close to the name start ticked; ordinary words that
+merely look alike never do.
+
+**2. Read where it matters.** Lines that still contain an unchecked name are
+marked ◆ and listed by **Show → Names to check**. In the right panel the
+unchecked word is highlighted in orange; click any word to hear it.
 
 **Hearing a line.** Select a line and press **Space**: you hear that speaker's
 own microphone for the line, with 0.3 s before and after.
 **Shift+Space** plays everyone at once, which helps to tell who was speaking.
-In the right panel, click a word to hear just that word. Words that
-speech-to-text was unsure about are shown in orange.
 
-**Correcting.**
+**Correcting a line.** Fix names and words that change the meaning; small slips
+can stay. Once a line is corrected, the panel also shows what speech-to-text
+heard.
 
 | Key or button | Does |
 |---|---|
@@ -211,7 +237,7 @@ speech-to-text was unsure about are shown in orange.
 | **Set speaker** | Attribute the line to another participant (the audio stays on the microphone it was heard on) |
 | ◀ start / start ▶ / ◀ end / end ▶, **Save time** | Move the line's start or end by 100 ms; Play checks the new span before you save |
 | Click a word, **Split before selected word** | Split a line that holds two utterances |
-| **R** | Mark the line reviewed and go to the next one |
+| **R** | Optional: mark a line you checked word by word, and go to the next one |
 | **U** | Mark it unclear (inaudible or ambiguous); this is a valid final answer |
 | **Exclude ▾** | Hide a line: bleed (heard on someone else's mic), a voice that is not a participant, noise |
 | **Ctrl+Z**, or **Revert selected change** in the history | Undo, as a new revision |
@@ -219,40 +245,28 @@ speech-to-text was unsure about are shown in orange.
 Pick a **Reason** (optional) before saving: it is recorded with the correction.
 The first time you save, Historia asks for your name (the **Reviewer** field).
 
-**Names: fix each name once.**
-- When you correct a name (Sérine → Seryn), a strip offers **Add to glossary**.
-  It adds the right spelling and keeps the misheard one as a known variant.
-  **Add and find others** lists every other "Sérine" in the session, each with
-  a checkbox and Play.
-- **Names…** groups the spellings that may be the same name ("Vugim, Wugim,
-  Vouguim…"). Choose the right spelling, untick spellings or rows that are
-  something else, and **Apply**. **Not a name** remembers the decision in every
-  session.
-- **Suggestions…** lists the known misheard names found in this session.
-- Exact misheard forms are pre-ticked. Forms that are also ordinary words
-  (*marathon*, or *sérine* in lowercase) and merely similar spellings are never
-  pre-ticked: listen first.
-- Applying changes only the ticked words, as one batch that can be undone in
-  one go.
+When you correct a name by hand (*Bielda* → *Bielna*, *tetsuwirm* →
+*tatzlwyrm*), a strip offers **Add to glossary**, keeping the misheard spelling
+as a known variant. **Add and find others** lists every other place it was heard,
+each with a checkbox and Play. **Suggestions…** lists the known misheard names
+found in this session. Applying changes only the ticked words, as one batch that
+can be undone in one go.
 
 **The glossary** (**Glossary…**) holds the campaign's names and their misheard
 forms. It belongs to the Chronicle and is also copied to your user profile
 (`%APPDATA%\Historia\glossaries\`). Restoring an older backup of a session or
 of the whole Chronicle therefore does not lose names you taught it: Historia
 restores them when the Chronicle opens and tells you so. Rename, retire, mark a
-form as an ordinary word (★), export, or import (merge) it there.
+form as an ordinary word (★), export, or import (merge) it there. Names you
+taught it are found in later sessions straight away.
 
-**Where to look first.** The **Show** filter offers:
-- **Flagged**: the same words on two microphones at once (bleed), very uncertain
-  words, or lines longer than 15 s.
+**Other filters** (**Show**):
+- **Bleed**: the same words on two microphones at once.
 - **Alt readings**: see below.
 - **Audit sample**: **Create audit sample** picks 100 random lines spread over
-  speakers and the session. Reviewing them carefully gives an honest measure of
-  transcription quality.
-- **Not reviewed**, **Corrected**, **Unclear**, **Excluded**.
-
-Uncertain words are a weak signal: names are usually misheard *confidently*, so
-use **Names…** for them.
+  speakers and the session. Reviewing them carefully (R) gives an honest measure
+  of transcription quality, and reference text for `historia eval`.
+- **Corrected**, **Unclear**, **Excluded**.
 
 **Glossary comparison run (experimental).** On the Sessions tab, tick **Glossary
 comparison run** and transcribe a session again. The names in the glossary are

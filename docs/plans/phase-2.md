@@ -290,6 +290,7 @@ Branch `phase-2`. Each increment was committed with its tests passing.
 | 11 | Export and deletion with preview | done | `tests/review/test_manage.py` |
 | 12 | Deleting one participant | done | `tests/review/test_delete_participant.py` (incl. crash and resume) |
 | 13 | Docs and dry run | done | see below |
+| 13b | Revision after the first real review: sentences and nouns | done | see "Revision after the first real review" |
 | 14 | Human checkpoint | **next** | — |
 
 Deviations from the plan, all found by tests:
@@ -326,14 +327,50 @@ The whole loop ran on a scratchpad copy of the 2026-11-21 session:
 - **Evidence:** every evidence file (audio, STT runs, raw transcript, manifest,
   audit log) is byte-identical before and after.
 
+### Revision after the first real review (2026-11-22)
+
+The user opened the Review tab on the real session and found it unusable:
+- every line was listed as needing review: 7,103 lines is infeasible;
+- uncorrected lines showed the same sentence twice, as if a correction were
+  suggested, with words coloured by confidence that read as random flags;
+- lines were pause fragments that cut sentences, so a single word did not show
+  what the speaker meant;
+- "qu'on" displayed as `qu&#x27;on`.
+
+The user set the goal: proper sentences, and proper nouns. The review is not a
+re-transcription; later skills can read past a few wrong words but cannot
+reconstruct a name they never heard (*Bielda* → Bielna, *tetsuwirm* →
+tatzlwyrm, *vous guip* → Vugim). Changes:
+
+| Change | Decision | Main tests |
+|---|---|---|
+| Lines follow sentences (punctuation, 3 s pauses, fragments joined, 20 s cap) | ADR 0012 | `tests/transcription/test_export.py` |
+| Noun pass: unknown words (wordfreq) are candidates even once; frequent capitalized words are not; stricter pre-ticks | ADR 0010 amendment | `tests/review/test_nouns.py`, `test_suggestions.py` |
+| A name heard as two words is replaced as a whole; similar two-word readings offered unticked | ADR 0010 amendment | `tests/review/test_nouns.py`, `tests/gui/test_review_glossary.py` |
+| Review tab: "Check names (N)" leads; ◆ marks and orange highlights for unchecked names; no lines-reviewed counter; original shown, as plain text, only once corrected | — | `tests/gui/test_review_page.py` |
+| Flags: bleed only (no confidence, no long-line flags) | — | `tests/review/test_flags.py` |
+
+Measured on the scratchpad copy:
+- **Lines:** 4,036 lines (was 7,103), built in 0.3 s. Median 2.1 s, longest
+  21 s, 434 one-word lines (mostly interjections).
+- **Name cards:** 189 cards (683 occurrences), computed in 1.2 s. The window
+  opens the session in about 2 s. 576 lines contain an unchecked name.
+- The real session has no review base yet, so its review starts on sentence
+  lines. A session that already has a base keeps its frozen lines (ADR 0009).
+
+The earlier "Not verified" item about default ticks is addressed: a card now
+pre-ticks a spelling only if it is close to the name.
+
 ### Not verified
-- The Review tab on a real display. GUI tests run offscreen; no one has clicked
-  through it yet.
+- The Review tab on a real display. GUI tests run offscreen, and offscreen
+  renders were checked against the copy of the real session; no one has clicked
+  through the revised tab yet.
 - Playing real speech aloud: only a synthetic tone was played on this
   machine's output device.
-- The precision of the default ticks on name cards, which pre-tick every
-  capitalized spelling. In the dry run, accepting the defaults also accepted
-  rare spellings that may belong to another word. Reviewers must look at the
-  card; the checkpoint will show how often they untick.
+- The precision of the new default ticks and of two-word span fitting on real
+  cards; the checkpoint will show how often reviewers untick or retype.
+- The sentence-line thresholds (3 s pause, 12 s fragment gap, 20 s cap) and the
+  wordfreq threshold (Zipf 1.5) were set from the real session's counts and its
+  first five minutes, not against reviewed text.
 - Any accuracy benefit of glossary hotwords, other models, or per-region
   decoding: this waits for reviewed gold text at the checkpoint (`historia eval`).

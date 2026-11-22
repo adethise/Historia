@@ -103,8 +103,11 @@ term, other. Participants are never entries, and entries are never speakers.
 demand by deterministic generators, each with a name and version:
 - `known-variant@1`: a token equal, after case and accent folding, to a recorded
   variant;
-- `name-cluster@1`: groups of name-like tokens by a French-oriented phonetic key
-  and edit distance, used only to gather candidates for a card;
+- `similar-spelling@2`: a word, or two neighbouring words of which one is not an
+  ordinary word, that sounds like an entry ("vous guipe" for *Vugim*);
+- `name-cluster@2`: groups of candidate spellings by a French-oriented phonetic
+  key and edit distance, used only to gather candidates for a card (see "The
+  noun pass" below);
 - `alt-reading@1`: disagreements with a comparative glossary run, aligned by
   time.
 
@@ -140,6 +143,46 @@ Rules:
 LLM-proposed corrections are deferred (Phase 3 or later). If added, they are
 another suggestion generator under the same rules.
 
+**The noun pass (amended 2026-11-22, after the first real review).** The user
+tried the Review tab on the real session and set the goal: the review is not a
+re-transcription. Later processing (Phase 3+ skills) can read a sentence with a
+few wrong words, but cannot reconstruct a proper noun it never heard: *Bielda*
+for Bielna, *tetsuwirm* for tatzlwyrm, *vous guip* for Vugim. So:
+
+- **Candidates come from a word-frequency list.** A spelling is a candidate if
+  neither French nor English knows it: Zipf frequency below 1.5 in `wordfreq`,
+  whose data is bundled (no network). Such spellings are offered even when heard
+  once, in lowercase or not. Measured on the real session, these are 274 spelling
+  types (435 words), mostly names and their mishearings, plus a few rare real
+  words. Low word confidence is no longer used: it missed names and read as
+  random flags.
+- **Capitals count less.** Whisper capitalizes the start of each decoded stretch,
+  which can fall mid-line once lines follow sentences (ADR 0012). An ordinary word
+  counts as a candidate by its capital only if it is written capitalized
+  mid-sentence at least as often as in lowercase, and is not a frequent word
+  (Zipf ≥ 5: *Je*, *Le*). A card needs an unknown spelling or two spellings that
+  differ beyond case: a correctly heard everyday-word name (*Octavia* every time)
+  needs nothing fixed.
+- **Pre-ticking is stricter.** An occurrence starts ticked only if it is
+  capitalized or unknown, *and* is a known spelling of the entry or close to the
+  suggested name. A lowercase spelling must also be spelled close, not only sound
+  close: *guim* is ticked for Vugim, *attristants* is not ticked for Tristian.
+- **A name heard as two words is fixed as a whole.** When a card is applied, each
+  occurrence's span grows by a neighbouring word if the two words together sound
+  clearly closer to the chosen spelling (`matching.fit_span`): *vous guip* →
+  *Vugim*, while *de Wugim* stays *de* + *Vugim*. The card shows the exact words
+  each row will replace. The misheard two-word form becomes a variant. An unknown
+  word that sounds like an existing entry together with its neighbour gets that
+  entry as the card's suggested spelling.
+- **Unticked spellings may come back as their own card.** A spelling unticked on a
+  card is rejected for that entry and never offered as it again. If no dictionary
+  knows it, it can still be a different name, so it may get a card of its own.
+- **The correction flow learns lowercase names too.** The "add to glossary" offer
+  appears when the new or the old spelling is not an ordinary word
+  (*tetsuwirm* → *tatzlwyrm*), not only when it is capitalized. The
+  "ordinary word" mark is proposed only for a lowercase misheard form made of
+  ordinary words (*marathon*), not for *vous guip*.
+
 ## Consequences
 
 - The glossary is built by reviewing, with no separate admin task, and it serves
@@ -155,3 +198,10 @@ another suggestion generator under the same rules.
   gold. That is deliberate: the pilot showed it changes many correct lines.
 - If faster-whisper changes its prompt handling, re-check the scope finding
   above before relying on `initial_prompt`.
+- The noun pass depends on `wordfreq` (about 57 MB of bundled data, Apache-2.0).
+  A real rare word is asked about once; **Not a name** remembers the answer in
+  every session. The 1.5 threshold was set from the real session's counts, not
+  from reviewed gold: revisit it after the checkpoint.
+- Real session: 189 name cards (683 occurrences), computed in about 1.2 s. The
+  largest cards are real names with up to 13 spellings (*Vugim, Wugim, Vouguim,
+  guim…*).

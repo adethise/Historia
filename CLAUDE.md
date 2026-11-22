@@ -35,7 +35,8 @@ for its human checkpoint (reviewers correct the real sessions).
   DAVE (`sidecar/`, ADR 0003); Ogg Opus pass-through, 30 s chunks, shared timeline
   (ADR 0004); local faster-whisper STT (ADR 0005), GPU-only by default with
   NVIDIA's cuBLAS/cuDNN as the `cuda` extra and no silent CPU fallback (ADR 0007);
-  transcript lines split at pauses (ADR 0008); PySide6 window, Chronicles,
+  transcript lines follow sentences (ADR 0012, replacing ADR 0008's pause
+  split); PySide6 window, Chronicles,
   Credential Manager token (ADR 0006).
 - Code: `core/` (records, consent, state machine), `storage/` (Chronicles, vault,
   atomic files, session lock), `capture/` (port, timeline, Ogg muxer, sidecar
@@ -67,10 +68,16 @@ for its human checkpoint (reviewers correct the real sessions).
 - Design study: `docs/plans/phase-2-design.md`. Plan (approved) and
   per-increment status: `docs/plans/phase-2.md`. Decisions: ADRs 0009 (review
   overlay), 0010 (glossary and suggestions), 0011 (playback).
-- Increments 1–13 are implemented and tested. The human checkpoint is next:
-  reviewers correct the real Phase 1 session(s), create and review the audit
-  sample, then run `historia eval` to decide whether glossary hotwords (or
-  another model) become a default (ADR 0010's open question).
+- Increments 1–13 are implemented and tested. After the user's first look at the
+  real session, the review was refocused (plan: "Revision after the first real
+  review"): transcript lines follow sentences (ADR 0012), and the review is a
+  pass on proper nouns, led by "Check names" (unknown words from wordfreq,
+  two-word mishearings, ADR 0010 amendment). Proofreading every line is not the
+  goal.
+- The human checkpoint is next: reviewers check the names in the real Phase 1
+  session(s), create and review the audit sample, then run `historia eval` to
+  decide whether glossary hotwords (or another model) become a default (ADR
+  0010's open question).
 - The corrected (effective) transcript is the reference for Phase 3+.
 - Glossary knowledge survives restoring an earlier backup (per-user mirror,
   union reconcile on open).
