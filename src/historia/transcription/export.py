@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import math
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,18 @@ def _clock_anchor(manifest: dict[str, Any]) -> tuple[int, datetime | None]:
     if started is not None and manifest.get("recording_started_offset_ns") is not None:
         return int(manifest["recording_started_offset_ns"]), started
     return 0, _parse_utc(manifest.get("created_utc"))
+
+
+def utc_converter(manifest: dict[str, Any]) -> Callable[[int], str | None]:
+    """Session offset (ns) -> UTC ISO-8601, from the manifest's clock anchor."""
+    anchor_ns, anchor_utc = _clock_anchor(manifest)
+
+    def utc(ns: int) -> str | None:
+        if anchor_utc is None:
+            return None
+        return iso_utc(anchor_utc + timedelta(microseconds=(ns - anchor_ns) // 1000))
+
+    return utc
 
 
 def hms(ns: int) -> str:
@@ -173,12 +186,7 @@ def assemble(
     )
 
     rec_offset = manifest.get("recording_started_offset_ns") or 0
-    anchor_ns, anchor_utc = _clock_anchor(manifest)
-
-    def utc(ns: int) -> str | None:
-        if anchor_utc is None:
-            return None
-        return iso_utc(anchor_utc + timedelta(microseconds=(ns - anchor_ns) // 1000))
+    utc = utc_converter(manifest)
 
     segments = []
     for s in raw:
@@ -239,8 +247,13 @@ def _md_escape(text: str) -> str:
 
 
 def render_markdown(
-    context: dict[str, Any], segments: list[dict[str, Any]], chronicle_name: str = ""
+    context: dict[str, Any],
+    segments: list[dict[str, Any]],
+    chronicle_name: str = "",
+    notes: list[str] | None = None,
+    source_file: str = "segments.jsonl",
 ) -> str:
+    """``notes`` are extra header lines (e.g. the review revision of a corrected export)."""
     m, run = context["manifest"], context["run"]
     rec_offset = m.get("recording_started_offset_ns") or 0
     lines = [f"# {_md_escape(m.get('title', 'Untitled session'))}", ""]
@@ -289,6 +302,7 @@ def render_markdown(
     lines += [
         f"Transcribed by: {stt.get('provider', '?')} {stt.get('model', '')} "
         f"(run {run['id'][:8]}); times are from the start of recording.",
+        *(notes or []),
         "",
         "---",
         "",
@@ -330,7 +344,7 @@ def render_markdown(
         "---",
         "",
         "⇄ marks speech that overlapped another speaker. "
-        "Source spans for every line are in segments.jsonl.",
+        f"Source spans for every line are in {source_file}.",
     ]
     return "\n".join(lines) + "\n"
 

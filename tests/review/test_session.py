@@ -198,8 +198,9 @@ def test_bounds_stay_within_the_recorded_track(session) -> None:
             r.set_bounds(line.id, lo - 1, line.end_offset_ns, ME)
         with pytest.raises(ReviewError, match="before end"):
             r.set_bounds(line.id, line.end_offset_ns, line.start_offset_ns, ME)
-        r.set_bounds(line.id, line.start_offset_ns - 100_000_000, line.end_offset_ns, ME)
-        assert r.line(line.id).start_offset_ns == line.start_offset_ns
+        start = line.start_offset_ns
+        r.set_bounds(line.id, start - 100_000_000, line.end_offset_ns, ME)
+        assert r.line(line.id).start_offset_ns == start - 100_000_000
 
 
 def test_batch_applies_and_reverts_as_a_unit(session) -> None:

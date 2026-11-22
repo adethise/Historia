@@ -222,10 +222,11 @@ class ReviewSession:
         after = {"start_offset_ns": start_ns, "end_offset_ns": end_ns}
         return self._field_change("bounds", line_id, after, author, **kw)
 
-    def exclude(self, line_id: str, reason: str | None, author: str, **kw: Any) -> dict | None:
-        if reason is not None and reason not in F.EXCLUDE_REASONS:
-            raise ReviewError(f"unknown exclusion reason {reason!r}")
-        return self._field_change("exclude", line_id, {"excluded": reason}, author, **kw)
+    def exclude(self, line_id: str, category: str | None, author: str, **kw: Any) -> dict | None:
+        """Hide a line from the effective transcript (``None`` restores it)."""
+        if category is not None and category not in F.EXCLUDE_REASONS:
+            raise ReviewError(f"unknown exclusion reason {category!r}")
+        return self._field_change("exclude", line_id, {"excluded": category}, author, **kw)
 
     def mark_unclear(self, line_id: str, note: str | None, author: str, **kw: Any) -> dict | None:
         return self._field_change("unclear", line_id, {"unclear": note}, author, **kw)

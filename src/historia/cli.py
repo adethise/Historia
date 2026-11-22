@@ -438,6 +438,55 @@ def _recording_loop(runner: SessionRunner, session: RecordingSession) -> None:
 # -- entry point ------------------------------------------------------------------------
 
 
+def cmd_review(args: argparse.Namespace) -> int:
+    """Corrected-transcript status, export, and per-line history (Phase 2, ADR 0009)."""
+    from historia.review.base import BaseError
+    from historia.review.effective import export_effective
+    from historia.review.session import ReviewError, ReviewSession, describe_event
+
+    try:
+        chronicle = Chronicle.open(Path(args.chronicle))
+        vault = chronicle.open_session_vault(args.session)
+        review = ReviewSession(vault, SystemClock(), write=False)
+    except (ChronicleError, FileNotFoundError, BaseError, ReviewError) as e:
+        raise SystemExit(str(e)) from e
+    try:
+        lines = review.lines()
+        if args.action == "status":
+            say(f"Review base: {review.base.id if review.base else 'not started'}")
+            say(f"STT run: {review.stt_run_id}")
+            say(f"Revision: {review.revision}")
+            say(
+                f"Lines: {len(lines)} ({sum(x.corrected for x in lines)} corrected, "
+                f"{sum(x.reviewed for x in lines)} reviewed, "
+                f"{sum(x.excluded is not None for x in lines)} excluded, "
+                f"{sum(x.unclear is not None for x in lines)} unclear)"
+            )
+            report = review.journal_report
+            if report.torn_tail or report.bad_lines:
+                say(f"Journal: unreadable lines {report.bad_lines} torn tail {report.torn_tail}")
+            for c in review.conflicts:
+                say(f"CONFLICT (seq {c.seq}, event {c.event_id}): {c.reason}")
+            return 1 if review.conflicts else 0
+        if args.action == "export":
+            out = export_effective(review, SystemClock(), chronicle.name)
+            say(f"Wrote {out / 'effective.jsonl'} (revision {review.revision})")
+            say(f"Wrote {out / 'effective.md'}")
+            return 0
+        if not args.line:
+            raise SystemExit("history needs --line LINE_ID")
+        names = [(p["id"], p.get("display_name", p["id"])) for p in review.participants()]
+        for h in review.history(args.line):
+            e = h.event
+            undone = f"  (reverted by {h.reverted_by[:8]})" if h.reverted_by else ""
+            why = f" — {e['reason']}" if e.get("reason") else ""
+            what = describe_event(e, names)
+            say(f"#{e['seq']} {e['utc'][:19]} {e['author']}: {what}{why}{undone}")
+        return 0
+    finally:
+        review.close()
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="historia", description="Consent-driven TTRPG recorder")
     p.add_argument("-v", "--verbose", action="store_true", help="log to stderr")
@@ -483,6 +532,13 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--session", required=True)
     ex.add_argument("--run", help="STT run id (default: the session's current run)")
     ex.set_defaults(func=cmd_export)
+
+    rv = sub.add_parser("review", help="corrected transcript: status, export, line history")
+    rv.add_argument("action", choices=["status", "export", "history"])
+    rv.add_argument("--chronicle", required=True)
+    rv.add_argument("--session", required=True)
+    rv.add_argument("--line", help="line id (history)")
+    rv.set_defaults(func=cmd_review)
 
     v = sub.add_parser("verify", help="evidence report for a session (gate test)")
     v.add_argument("--chronicle", required=True)
