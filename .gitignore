@@ -2,6 +2,7 @@
 data/
 sessions/
 recordings/
+chronicle.json
 
 # Real audio and transcripts stay out of git; synthetic test fixtures are allowed.
 *.wav
@@ -34,6 +35,9 @@ dist/
 .mypy_cache/
 .coverage
 htmlcov/
+
+# Node (capture sidecar).
+node_modules/
 
 # Logs.
 *.log

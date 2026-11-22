@@ -25,13 +25,31 @@ whole roadmap at once.
 
 ## Project state (2026-11-20)
 
-The repository holds design documents, an ADR index, and an empty Python 3.12
-package skeleton under `src/historia/` (`core`, `capture`, `storage`,
-`transcription`, plus deferred `skills` and `evaluation`). There are no runtime
-dependencies, no tests, no test runner configuration, and no concrete adapters.
-`app.py` is a placeholder composition root. Discord voice receive on Windows has
-not been validated, so no capture library has been chosen.
+Phase 1 is implemented on branch `phase-1` (plan: `docs/plans/phase-1.md`,
+increments 1–12 done) and is waiting at its human checkpoint: the two-person gate
+test in `docs/gate-test.md`, then a first real session.
 
+- Stack: uv + Python 3.12 (ADR 0002); Node sidecar for Discord voice receive with
+  DAVE (`sidecar/`, ADR 0003); Ogg Opus pass-through, 30 s chunks, shared timeline
+  (ADR 0004); local faster-whisper STT (ADR 0005), GPU-only by default with
+  NVIDIA's cuBLAS/cuDNN as the `cuda` extra and no silent CPU fallback (ADR 0007);
+  PySide6 window, Chronicles, Credential Manager token (ADR 0006).
+- Code: `core/` (records, consent, state machine), `storage/` (Chronicles, vault,
+  atomic files, session lock), `capture/` (port, timeline, Ogg muxer, sidecar
+  supervisor, `DiscordService`), `recording/` (session engine, runner thread,
+  recovery), `transcription/` (runs, Whisper adapter, export), `gui/`, `cli.py`,
+  `verify.py`, `logs.py`. `uv run historia` opens the window; subcommands are the
+  CLI.
+- Tests: `uv run pytest` (fast), `-m slow` (real Whisper tiny), `-m live` (real
+  Discord with the test bots in the git-ignored `.env`; check them with
+  `uv run python scripts/check_discord_setup.py`), `npm test --prefix sidecar`.
+- Operator docs: `docs/operator-guide.md`; install: `scripts/install.ps1`.
+- Known open items: the discord.js #11653 workaround is unit-tested only; real
+  desktop clients (vs. bots) are validated by the gate test. First real session
+  (2026-11-21, 4 h 37 min, 5 players, French) captured cleanly and transcribed in
+  59 min (~23× real time); transcript lines are now split at pauses (ADR 0008).
+  Undecryptable packets appeared only on tracks opened after a rejoin (~1 s per
+  rejoin, cause not yet known).
 ## Starting Phase 1
 
 1. Write `docs/plans/phase-1.md`: the implementation plan for Phase 1 in

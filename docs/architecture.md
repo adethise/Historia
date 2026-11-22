@@ -79,6 +79,28 @@ sequenceDiagram
 Stopping capture completes the irreplaceable part. STT begins only from saved files
 and may be restarted without reopening Discord.
 
+## Capture sidecar boundary (ADR 0003)
+
+Discord voice is handled by a Node process (`sidecar/src/main.mjs`), supervised by
+`historia.capture.sidecar.SidecarProcess` and wrapped by
+`historia.capture.discord.DiscordService`. They speak JSON lines over stdio:
+commands on stdin, replies and events on stdout, redacted logs on stderr. The
+protocol is documented at the top of `sidecar/src/protocol.mjs` and `main.mjs`.
+
+- The bot token goes to the sidecar once, inside `hello` on stdin. It never
+  appears in a command line, a log, or a manifest. Python stores it in Windows
+  Credential Manager (`historia.secrets_store`).
+- The sidecar forwards Opus only for users Python has subscribed (second consent
+  gate). It never writes files.
+- Arrival times are `process.hrtime` nanoseconds. A ping handshake measures the
+  offset to Python's `perf_counter_ns` (both QPC), and the result is recorded in
+  the manifest's `capture` block.
+- The recording engine runs on its own thread (`recording/runner.py`). Sidecar
+  events and operator actions are queued to it; the GUI and CLI never block it.
+- If the sidecar exits unexpectedly the session finalizes `Interrupted`
+  (`capture_crash`). If stdin closes because Python died, the sidecar leaves the
+  channel and exits.
+
 ## Components and responsibilities
 
 | Component | Owns | Must not own |
@@ -100,6 +122,9 @@ stateDiagram-v2
     [*] --> Draft
     Draft --> Connected: connect to Discord
     Connected --> Ready: roster consent resolved
+    Ready --> Connected: new unresolved participant joins
+    Connected --> Draft: disconnect before recording
+    Ready --> Draft: disconnect before recording
     Ready --> Recording: manual start
     Recording --> Finalizing: manual stop / shutdown / disconnect
     Finalizing --> Captured: chunks and manifest durable
@@ -115,6 +140,12 @@ stateDiagram-v2
 Never label a session `Captured` merely because the UI received a stop click.
 Finalize only after file handles close, metadata is written, and integrity checks
 pass. An interrupted session is honest and recoverable.
+
+Only an expected stop (operator stop or application shutdown) can end `Captured`.
+An unexpected end (bot disconnect, capture-process crash, write fault) always ends
+`Interrupted`, with `stop_reason` recorded, even when every completed chunk is
+intact (vision.md acceptance scenario 5). The operator can start a new session that
+records `continues_session_id`.
 
 ## Identity and clocks
 
@@ -133,24 +164,31 @@ boundary ambiguity. Reconnects open new participation and track intervals.
 
 ## Durable on-disk layout
 
+Sessions live in a **Chronicle**: a user-chosen folder that holds one campaign's
+evidence (ADR 0006). There is no global `data/` directory.
+
 ```text
-data/
+<Chronicle folder>/
+├── chronicle.json                   # id, name, created, schema_version
 └── sessions/
     └── <session_uuid>/
-        ├── manifest.json
-        ├── audit.jsonl
+        ├── manifest.json            # snapshot, atomically replaced
+        ├── audit.jsonl              # append-only, source of truth
         ├── audio/
         │   └── <participant_uuid>/
-        │       ├── track.json
-        │       ├── 000001.<lossless-or-source-codec>
-        │       └── 000002.<lossless-or-source-codec>
+        │       └── <track_uuid>/    # one per recording stretch (join x consent)
+        │           ├── track.json
+        │           ├── chunks.jsonl # append-only chunk index, source of truth
+        │           ├── 000001.ogg   # Ogg Opus pass-through, 30 s (ADR 0004)
+        │           └── 000002.ogg
         ├── stt/
         │   └── <run_uuid>/
         │       ├── run.json
         │       └── raw/<chunk_uuid>.json
-        ├── transcript/
-        │   ├── segments.jsonl
-        │   └── transcript.md
+        ├── transcript/              # projection of one STT run; rebuildable
+        │   ├── segments.jsonl       # schema v1: speaker, offsets, UTC, chunk spans
+        │   ├── transcript.md
+        │   └── export.json
         ├── corrections/
         │   └── corrections.jsonl
         └── derived/
@@ -230,7 +268,16 @@ may improve retries, but it must not silently rewrite the source transcript.
 - **Disk full/write error:** surface a prominent recording fault, stop claiming that
   capture is healthy, preserve completed chunks, and finalize as interrupted.
 - **Application termination:** handle normal shutdown; on restart, scan nonterminal
-  manifests, validate finalized chunks, and offer recovery.
+  manifests, validate finalized chunks, and offer recovery
+  (`recording/recovery.py`, `historia recover`).
+  - Indexed chunks are verified.
+  - Committed but unindexed chunks are adopted.
+  - Each `.partial` is salvaged up to its last complete Ogg page into its final
+    name; the partial is kept.
+  - The session ends `interrupted` with `stop_reason = app_crash`.
+  - A live recorder holds `<session>/.lock` (an OS file lock), so recovery never
+    touches a session that is still recording. Recovery waits up to 3 s for a dead
+    process's lock, because Windows releases it asynchronously.
 - **STT/provider failure:** retain queued inputs and run metadata; retry idempotently
   into a new attempt without touching audio.
 - **Partial derived run:** mark failed, keep diagnostics, and exclude it from current
@@ -256,8 +303,9 @@ The UI must distinguish `connected`, `recording`, `writing`, `interrupted`, and
 src/historia/
 ├── app.py               # composition root only
 ├── core/                # provider-independent records and state rules
-├── capture/             # Discord adapter(s)
-├── storage/             # evidence repository and atomic file operations
+├── capture/             # capture port, timeline, Ogg Opus chunker; Discord adapter(s)
+├── recording/           # session orchestrator: consent gates, tracks, finalization
+├── storage/             # Chronicles, evidence vault, atomic file operations
 ├── transcription/       # STT ports/adapters and transcript assembly
 ├── skills/              # later: portable definitions and staged runner
 └── evaluation/          # later: blinded evaluation harness

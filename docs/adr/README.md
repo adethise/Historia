@@ -8,15 +8,22 @@ An accepted ADR is not rewritten; a later ADR supersedes it and both are marked.
 | # | Title | Status |
 |---|---|---|
 | 0001 | [Roadmap phases end at human checkpoints](0001-roadmap-phases.md) | Accepted |
+| 0002 | [Tooling: uv, pytest, ruff](0002-tooling.md) | Accepted |
+| 0003 | [Capture stack: Node sidecar with @discordjs/voice and a receive tap](0003-capture-stack.md) | Accepted |
+| 0004 | [Archival format, chunk length, shared timeline, clocks](0004-archival-format-timeline.md) | Accepted (amended by 0003) |
+| 0005 | [Local speech-to-text with faster-whisper](0005-local-whisper-stt.md) | Accepted (amended by 0007, 0008) |
+| 0006 | [Operator surface (PySide6), Chronicles, and bot-token storage](0006-operator-surface-chronicles.md) | Accepted |
+| 0007 | [GPU-only transcription by default; NVIDIA libraries as an extra](0007-gpu-only-transcription.md) | Accepted |
+| 0008 | [Transcript lines split at pauses; tuning from the first real session](0008-transcript-lines-and-real-session-tuning.md) | Accepted |
 
 ## Decisions Phase 1 must record
 
-- Tooling: environment manager, test runner, linter.
-- Discord capture library and runtime (including DAVE receive support).
-- Archival audio format (source Opus vs. lossless) and chunk length.
-- Shared-timeline strategy for silence gaps and reconnects.
-- STT engine (local vs. cloud) and its consent implications.
-- Operator surface (CLI vs. minimal native window).
+- ~~Tooling: environment manager, test runner, linter.~~ (0002)
+- ~~Discord capture library and runtime (including DAVE receive support).~~ (0003)
+- ~~Archival audio format (source Opus vs. lossless) and chunk length.~~ (0004)
+- ~~Shared-timeline strategy for silence gaps and reconnects.~~ (0004)
+- ~~STT engine (local vs. cloud) and its consent implications.~~ (0005)
+- ~~Operator surface (PySide6 window), Chronicle layout, and bot-token storage.~~ (0006)
 
 ## Template
 

@@ -1,0 +1,16 @@
+{
+    "name":  "historia-capture-sidecar",
+    "version":  "0.0.0",
+    "private":  true,
+    "type":  "module",
+    "engines":  {
+                    "node":  "\u003e=22"
+                },
+    "scripts":  {
+                    "test":  "node --test \"test/**/*.test.mjs\""
+                },
+    "dependencies":  {
+                         "@discordjs/voice":  "0.19.2",
+                         "discord.js":  "14.28.1"
+                     }
+}

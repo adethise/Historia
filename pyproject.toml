@@ -6,11 +6,53 @@ build-backend = "hatchling.build"
 name = "historia"
 version = "0.0.0"
 description = "Consent-driven TTRPG session capture and campaign history"
-requires-python = ">=3.12"
-dependencies = []
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "av>=19.0.2",
+    "faster-whisper>=1.2.1",
+    "keyring>=25.7.0",
+    "numpy>=2.5.5",
+    "pyside6-essentials>=6.12.0",
+]
 
 [project.scripts]
 historia = "historia.app:main"
 
+[project.optional-dependencies]
+cuda = [
+    "nvidia-cublas-cu12>=12.4,<=12.9.2.10 ; sys_platform == 'win32'",
+    "nvidia-cudnn-cu12>=9,<10 ; sys_platform == 'win32'",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.170.17",
+    "pytest>=8.3",
+    "pytest-qt>=4.5.0",
+    "ruff>=0.8",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/historia"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "-m", "not live and not slow"]
+markers = [
+    "live: needs real Discord bot tokens and a test server (opt-in: -m live)",
+    "slow: loads a real STT model",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "PTH", "S"]
+ignore = ["S101"]  # assert is the pytest idiom
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+# Explicit os.rename/os.link/os.replace are the atomicity primitives (and fault-injection seams).
+"src/historia/storage/atomic.py" = ["PTH"]

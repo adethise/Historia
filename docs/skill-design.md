@@ -79,8 +79,11 @@ non-exclusive fields:
 - `fictional_status`: occurred, intended, hypothetical, reported, negated, unknown.
 
 Keep the original text and source IDs outside the model response and join by ID.
-Do not discard low-relevance spans; filter them from later prompts while retaining
-them for audit and possible reclassification.
+Labels describe material; they do not gate it. Relevance depends on the consumer:
+rules discussion may be noise for a narrative recap yet explain a character's
+strategy, and an OOC joke is not canon yet may be a memorable quote. Each later
+skill declares in its input contract which labels it selects. Never discard a span,
+and never let a single label exclude it from every downstream skill.
 
 Hard fixtures should include sarcasm, cross-talk, a joke about killing an NPC, rules
 discussion using character names, a proposal never accepted, and a crucial two-line
@@ -124,6 +127,12 @@ Run focused skills rather than one unconstrained extractor:
 
 An observation is not a permanent character trait merely because it happened once.
 Keep observation, interpretation, and longitudinal conclusion as separate records.
+
+Interpretations need not be canon to be useful. "Aldric is growing protective of
+Seryn" may be well supported by evidence even if no player or GM has stated it.
+Such records are allowed alongside factual ones, typed as interpretation, with
+supporting spans and confidence. They are never promoted to canon by repetition,
+and every projection displays them as distinct from canon.
 
 ## Stage 4: notes and projections
 

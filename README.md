@@ -13,6 +13,25 @@ conversation while keeping the implementation target intentionally narrow:
 Everything else—including campaign analysis, model comparison, TTS, and screen
 capture—comes after the capture and transcription path is dependable.
 
+## Install and run (Windows)
+
+```powershell
+winget install --id astral-sh.uv -e
+winget install OpenJS.NodeJS.LTS
+```
+
+Then double-click **`Historia.cmd`** in Explorer: the first run installs
+everything, and later runs open the window directly. (Equivalent from a terminal:
+`powershell -ExecutionPolicy Bypass -File scripts\install.ps1`, then
+`uv run historia`.)
+
+Then follow `docs/operator-guide.md`. Before the first real session, run the
+two-person test in `docs/gate-test.md`.
+
+Developers: `uv run pytest` (fast suite), `uv run pytest -m slow` (real Whisper
+model), `uv run pytest -m live` (real Discord; needs the test bots in `.env`),
+`npm test --prefix sidecar`.
+
 ## Start here
 
 - `CLAUDE.md` — implementation guardrails, project state, and how to start Phase 1.
@@ -21,14 +40,16 @@ capture—comes after the capture and transcription path is dependable.
 - `docs/skill-design.md` — staged analysis skills and blind evaluation design.
 - `docs/roadmap.md` — overall scope and the seven phases.
 - `docs/adr/` — architecture decision records.
+- `docs/plans/phase-1.md` — the Phase 1 implementation plan.
+- `docs/operator-guide.md` — installing and running Historia.
+- `docs/gate-test.md` — the scripted two-person Phase 1 checkpoint.
 - `src/historia/` — deliberately small Python package skeleton.
 
-## Suggested initial stack
+## Stack
 
-The docs assume Python 3.12 for the first spike, a native Windows process, and a
-future PySide6 desktop shell. Treat Discord voice receive and the selected STT
-backend as replaceable adapters: validate them with a two-speaker test before
-committing to concrete libraries.
+Python 3.12 (uv), a PySide6 window, a Node sidecar for Discord voice receive with
+DAVE encryption (ADR 0003), Ogg Opus pass-through archival (ADR 0004), and local
+faster-whisper transcription (ADR 0005). Discord and STT are adapters behind ports.
 
 ## Success criterion for the first session
 
