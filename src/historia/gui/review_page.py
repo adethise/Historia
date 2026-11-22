@@ -872,6 +872,8 @@ class ReviewPage(QWidget):
             return
         g = self.glossary
         for old, new in changed_phrases(before, event["after"]["text"]):
+            if not tokens(new) or not tokens(old):
+                continue  # a word removed (or added) alone teaches no name
             entry = g.find_canonical(new)
             # A name is capitalized ("Bielna") or a word no dictionary knows
             # ("tatzlwyrm"), or replaces one ("tetsuwirm").

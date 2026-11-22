@@ -403,3 +403,37 @@ def test_glossary_remove_asks_first_and_updates_the_name_cards(
     card = next(c for c in page.open_names().clusters if "Wugim" in c.spellings)
     assert card.entry_id is None  # offered again as an unknown name
     w.close()
+
+
+def test_deleting_words_offers_nothing_to_the_glossary(qtbot, services, tmp_path) -> None:
+    """User report (2026-11-23): "allez tout" -> "allez" offered “” as a name."""
+    chronicle, _ = scripted_session(
+        tmp_path,
+        [
+            ("Alice", "allez tout"),
+            ("Alice", "un tetsuwirm qui apparaît"),
+            ("Alice", "le tetsuwirm revient"),
+        ],
+    )
+    prefs = services.settings.load()
+    prefs.reviewer_name = "Ana"
+    services.settings.save(prefs)
+    w = MainWindow(services)
+    qtbot.addWidget(w)
+    w.show()
+    w.open_chronicle(chronicle)
+    page = w.review_page
+    w.tabs.setCurrentWidget(page)
+    qtbot.waitUntil(lambda: page.model.rowCount() == 3)
+    rows = {x.text: x.id for x in page.model.rows}
+    for text, fixed in (("allez tout", "allez"), ("un tetsuwirm qui apparaît", "qui apparaît")):
+        page.select_line(rows[text])
+        page.editor.setPlainText(fixed)
+        page.save_text()
+        assert not page.glossary_strip.isVisible(), text
+    # A real name in the same session is still offered.
+    page.select_line(rows["le tetsuwirm revient"])
+    page.editor.setPlainText("le tatzlwyrm revient")
+    page.save_text()
+    assert page.glossary_strip.isVisible() and "tatzlwyrm" in page.offer_label.text()
+    w.close()
