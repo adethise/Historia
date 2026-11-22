@@ -172,14 +172,20 @@ On the **Sessions** tab, select a session and press **Transcribe selected** (or
 - **Progress:** a progress bar and a status line show the session (n of m), the
   stage (loading or downloading the model, transcribing, exporting), the track,
   time elapsed, an estimate of the time left, and the speed. On an RTX 4090,
-  expect roughly 15–25× real time over the total length of all tracks, so a few
-  minutes for a short session.
+  expect roughly 20–25× real time over the total length of all tracks. A
+  4½-hour session with 5 players took about an hour. When it finishes, the
+  status line shows how long it took, and the time is also kept in the log and
+  the run record.
 - The first transcription downloads the model once (`large-v3` is about 3 GB).
   All queued sessions are transcribed in one go, loading the model only once.
 - Transcription runs as a separate process and never touches the recordings. If it
   fails or is stopped, just run it again: each attempt is kept and the session is
   marked accordingly.
 - When it finishes, **Open transcript** shows `transcript.md`.
+- The transcript can be rebuilt at any time from the saved transcription output,
+  without transcribing again:
+  `uv run historia export --chronicle "<folder>" --session <id>`. Use this after
+  an update that improves the transcript layout.
 
 Fantasy names will often be misspelled; Phase 2 adds the correction tools.
 

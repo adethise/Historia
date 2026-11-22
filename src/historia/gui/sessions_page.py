@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, QUrl
@@ -28,6 +29,7 @@ from historia.gui.tasks import run_async
 from historia.recording.recovery import recover_all, sessions_needing_recovery
 from historia.redaction import redact
 from historia.storage.chronicle import Chronicle, SessionSummary
+from historia.transcription.run import format_duration
 
 TRANSCRIBABLE = {"captured", "interrupted", "transcription_failed", "transcribing", "transcribed"}
 MODELS = ["auto", "large-v3", "large-v3-turbo", "medium", "small", "base", "tiny"]
@@ -46,6 +48,7 @@ class SessionsPage(QWidget):
         self.process: QProcess | None = None
         self.queue: list[str] = []
         self._partial, self._error = "", ""
+        self._started = time.monotonic()
         self._session_n, self._session_total = 1, 1
         self._loading_prefs = False
         layout = QVBoxLayout(self)
@@ -236,6 +239,7 @@ class SessionsPage(QWidget):
         proc.finished.connect(lambda code, _status: self._finished(code))
         self.process = proc
         self._partial, self._error, self._session_n, self._session_total = "", "", 1, len(batch)
+        self._started = time.monotonic()
         self.transcribe_button.setEnabled(False)
         self.transcribe_all_button.setEnabled(False)
         self.progress.setValue(0)
@@ -291,16 +295,19 @@ class SessionsPage(QWidget):
         if self._partial:
             self._line(self._partial)
             self._partial = ""
-        self.log.appendPlainText(f"— finished (exit code {code})")
+        took = format_duration(time.monotonic() - self._started)
+        sessions = f"{self._session_total} session" + ("s" if self._session_total != 1 else "")
+        self.log.appendPlainText(f"— finished after {took} (exit code {code})")
         self.process = None
         if code == 0:
             self.progress.setValue(1000)
-            self._status("Transcription finished.", "#188038")
+            self._status(f"Transcription finished in {took} ({sessions}).", "#188038")
         elif self._error:
+            self._status(f"Transcription stopped after {took}.", "#c5221f")
             ui_notify(self.services, self, "Transcription could not run", self._error)
         else:
             self._status(
-                f"Transcription ended with errors (exit code {code}); "
+                f"Transcription ended with errors after {took} (exit code {code}); "
                 "recordings are untouched and it can be run again.",
                 "#c5221f",
             )

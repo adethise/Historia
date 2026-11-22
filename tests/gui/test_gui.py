@@ -5,6 +5,7 @@ claiming safety it does not have, closing the window losing a recording, and the
 setup wizard storing a token Discord rejected.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -180,7 +181,9 @@ def test_transcribe_from_sessions_tab(qtbot, services, tmp_path) -> None:
     assert "session: 1/1" in log and "stage: transcribing" in log
     assert "progress:" not in log  # progress lines drive the bar, not the log
     assert page.progress.value() == 1000
-    assert page.status.text() == "Transcription finished."
+    assert re.fullmatch(r"Transcription finished in 0:00:\d\d \(1 session\)\.", page.status.text())
+    assert re.search(r"done: \d+ segment\(s\) in 0:00:\d\d", log)
+    assert "— finished after 0:00:" in page.log.toPlainText()
     assert page.table.item(0, 2).text() == "transcribed"
     assert page.table.item(0, 3).text() == "yes"
     assert services.settings.load().stt_model == "small"

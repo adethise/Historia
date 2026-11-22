@@ -5,6 +5,7 @@ claims a device it did not use, and a silent multi-hour CPU fallback.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -61,6 +62,35 @@ def test_run_records_the_device_actually_used(tmp_path: Path) -> None:
     report = transcribe_session(chronicle, s.id, LoadingStt(), FakeClock())
     meta = json.loads((s.vault.root / "stt" / report.run_id / "run.json").read_text())
     assert meta["stt"]["device"] == "gpu-after-load"
+
+
+def test_run_records_how_long_it_took(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    chronicle, s, _ = _captured_session(tmp_path)
+    with caplog.at_level("INFO", logger="historia.transcription.run"):
+        report = transcribe_session(chronicle, s.id, LoadingStt(), FakeClock())
+    assert report.duration_s > 0 and report.audio_s > 0 and report.speed_x
+    meta = json.loads((s.vault.root / "stt" / report.run_id / "run.json").read_text())
+    timing = meta["timing"]
+    assert set(timing) == {"duration_s", "model_load_s", "audio_s", "speed_x"}
+    assert timing["audio_s"] == round(report.audio_s, 1)
+    assert "duration_s" in s.vault.read_manifest()["stt_runs"][-1]
+    assert any("completed in 0:00:" in r.getMessage() for r in caplog.records)
+
+
+def test_failed_run_records_how_long_it_ran(tmp_path: Path) -> None:
+    chronicle, s, _ = _captured_session(tmp_path)
+    report = transcribe_session(chronicle, s.id, EnergyStt(fail_on_call=2), FakeClock())
+    assert report.status == "failed"
+    meta = json.loads((s.vault.root / "stt" / report.run_id / "run.json").read_text())
+    assert meta["timing"]["duration_s"] >= 0
+
+
+def test_format_duration() -> None:
+    from historia.transcription.run import format_duration
+
+    assert format_duration(0) == "0:00:00"
+    assert format_duration(3545.6) == "0:59:06"
+    assert format_duration(4 * 3600 + 62) == "4:01:02"
 
 
 def test_no_gpu_is_an_error_not_a_cpu_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -131,4 +161,6 @@ def test_cli_accepts_several_sessions(tmp_path: Path, monkeypatch, capsys) -> No
     out = capsys.readouterr().out
     assert code == 0
     assert out.count("session: 1/1") == 1  # duplicates collapsed
+    assert re.search(r"done: \d+ segment\(s\) in 0:00:\d\d, [0-9.]+x real time, run ", out)
+    assert re.search(r"^finished: 1 session\(s\) in 0:00:\d\d$", out, re.M)
     assert sys.modules["historia.transcription.whisper"] is whisper

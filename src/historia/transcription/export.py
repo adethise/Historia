@@ -8,23 +8,35 @@ participant ID, Discord user ID and display-name snapshot; start and end as sess
 offsets, recording-relative time and UTC; its source track; and every source chunk
 with the exact sample span. Segments from different speakers that overlap in time
 are kept and cross-referenced (``overlaps_with``), never collapsed.
+
+Whisper decodes the speech that voice-activity detection keeps as one joined
+stream, so a single STT segment can span pauses of tens of seconds (ADR 0008).
+The transcript therefore splits an STT segment into lines wherever its words are
+at least ``SPLIT_GAP_NS`` apart. Each line keeps a link to the STT segment it
+came from (``stt_segment_id``); the run's own output is never changed.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from historia.core.clock import Clock, iso_utc
+from historia.core.models import ns_to_samples
 from historia.storage.atomic import replace_file
 from historia.storage.journal import dumps
 from historia.storage.vault import SessionVault
 
 SCHEMA_VERSION = 1
 MERGE_GAP_NS = 2_000_000_000  # Markdown only: join same-speaker lines < 2 s apart
+SPLIT_GAP_NS = 1_500_000_000  # a pause this long between two words starts a new line
+# A word "lasting" longer than this has had silence folded into its end where VAD
+# joined two speech stretches; for line boundaries its end is capped here.
+MAX_WORD_NS = 2_000_000_000
 
 
 class ExportError(Exception):
@@ -48,6 +60,98 @@ def _clock_anchor(manifest: dict[str, Any]) -> tuple[int, datetime | None]:
 def hms(ns: int) -> str:
     total = max(0, ns) // 1_000_000_000
     return f"{total // 3600:02d}:{total % 3600 // 60:02d}:{total % 60:02d}"
+
+
+def split_segment(seg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Lines of one STT segment: split wherever its words pause >= ``SPLIT_GAP_NS``.
+
+    Returns dicts with ``id``, ``start_offset_ns``, ``end_offset_ns``, ``text``,
+    ``words`` and ``chunks`` (exact source spans). An unsplit segment keeps its ID
+    and text; split lines get IDs derived from it, and their text is their words.
+    """
+    words = seg.get("words") or []
+    whole = {
+        "id": seg["id"],
+        "start_offset_ns": seg["start_offset_ns"],
+        "end_offset_ns": seg["end_offset_ns"],
+        "text": seg["text"],
+        "words": words,
+        "chunks": seg["source"],
+    }
+    if not words:
+        return [whole]
+
+    def capped_end(w: dict[str, Any]) -> int:
+        return min(w["end_offset_ns"], w["start_offset_ns"] + MAX_WORD_NS)
+
+    groups: list[list[dict[str, Any]]] = [[]]
+    group_end = 0
+    for w in words:
+        if groups[-1] and w["start_offset_ns"] - group_end >= SPLIT_GAP_NS:
+            groups.append([])
+        if not groups[-1]:
+            group_end = capped_end(w)
+        groups[-1].append(w)
+        group_end = max(group_end, capped_end(w))
+
+    # A pause cannot fall inside a word: when a line would start with a word piece
+    # ("'on" after "qu"), the piece before it moves to that line too. Its timestamp
+    # is the unreliable one, so the line still starts at its first own word.
+    moved = [0] * len(groups)
+    for i in range(len(groups) - 1, 0, -1):
+        while groups[i] and groups[i - 1] and not groups[i][0]["text"][:1].isspace():
+            groups[i].insert(0, groups[i - 1].pop())
+            moved[i] += 1
+    kept = [(g, m) for g, m in zip(groups, moved, strict=True) if g]
+    if len(kept) == 1 and kept[0][1] == 0:
+        return [whole]
+    seg_start, seg_end = seg["start_offset_ns"], seg["end_offset_ns"]
+    lines = []
+    base = uuid.UUID(seg["id"])
+    groups = [g for g, _ in kept]
+    for i, (group, k) in enumerate(kept):
+        own = group[min(k, len(group) - 1)]  # first word not moved in from before
+        start = max(seg_start, min(seg_end, own["start_offset_ns"]))
+        # A line followed by a pause ends at its (capped) last word; the final line
+        # keeps the segment's own end.
+        last = i == len(groups) - 1
+        end = seg_end if last else max(capped_end(w) for w in group)
+        end = max(start, min(seg_end, end))
+        lines.append(
+            {
+                "id": str(uuid.uuid5(base, f"line-{i}")),
+                "start_offset_ns": start,
+                "end_offset_ns": end,
+                "text": "".join(w["text"] for w in group).strip(),
+                "words": group,
+                "chunks": _sub_chunks(seg, start, end),
+            }
+        )
+    return lines
+
+
+def _sub_chunks(seg: dict[str, Any], start_ns: int, end_ns: int) -> list[dict[str, Any]]:
+    """The part of ``seg``'s source chunk spans that covers ``[start_ns, end_ns)``.
+
+    A track's chunks are contiguous, so each chunk's absolute start follows from the
+    previous chunk's span within the segment.
+    """
+    source = seg["source"]
+    if not source:
+        return []
+    lo, hi = ns_to_samples(start_ns), max(ns_to_samples(end_ns), ns_to_samples(start_ns) + 1)
+    out = []
+    chunk_start = seg["start_sample"] - source[0]["start_sample_in_chunk"]
+    for c in source:
+        a = max(lo, chunk_start + c["start_sample_in_chunk"])
+        b = min(hi, chunk_start + c["end_sample_in_chunk"])
+        if b > a:
+            out.append(
+                c
+                | {"start_sample_in_chunk": a - chunk_start, "end_sample_in_chunk": b - chunk_start}
+            )
+        chunk_start += c["end_sample_in_chunk"]
+    return out or [dict(source[0])]
 
 
 def assemble(
@@ -76,41 +180,46 @@ def assemble(
             return None
         return iso_utc(anchor_utc + timedelta(microseconds=(ns - anchor_ns) // 1000))
 
-    raw.sort(key=lambda s: (s["start_offset_ns"], s["end_offset_ns"], s["participant_id"]))
     segments = []
     for s in raw:
         conf = math.exp(s["avg_logprob"]) if s.get("avg_logprob") is not None else None
-        segments.append(
-            {
-                "schema_version": SCHEMA_VERSION,
-                "id": s["id"],
-                "session_id": vault.id,
-                "stt_run_id": run_id,
-                "speaker": {
-                    "participant_id": s["participant_id"],
-                    "discord_user_id": s.get("discord_user_id"),
-                    "display_name": s.get("display_name"),
-                },
-                "start_offset_ns": s["start_offset_ns"],
-                "end_offset_ns": s["end_offset_ns"],
-                "start_recording_ns": s["start_offset_ns"] - rec_offset,
-                "end_recording_ns": s["end_offset_ns"] - rec_offset,
-                "start_utc": utc(s["start_offset_ns"]),
-                "end_utc": utc(s["end_offset_ns"]),
-                "text": s["text"],
-                "language": s.get("language"),
-                "confidence": round(min(1.0, conf), 4) if conf is not None else None,
-                "avg_logprob": s.get("avg_logprob"),
-                "no_speech_prob": s.get("no_speech_prob"),
-                "source": {
-                    "track_id": s["track_id"],
-                    "chunks": s["source"],
-                    "stt_raw": f"stt/{run_id}/{s['raw_ref']}",
-                },
-                "words": s.get("words", []),
-                "overlaps_with": [],
-            }
-        )
+        for line in split_segment(s):
+            start, end = line["start_offset_ns"], line["end_offset_ns"]
+            segments.append(
+                {
+                    "schema_version": SCHEMA_VERSION,
+                    "id": line["id"],
+                    "session_id": vault.id,
+                    "stt_run_id": run_id,
+                    "stt_segment_id": s["id"],
+                    "speaker": {
+                        "participant_id": s["participant_id"],
+                        "discord_user_id": s.get("discord_user_id"),
+                        "display_name": s.get("display_name"),
+                    },
+                    "start_offset_ns": start,
+                    "end_offset_ns": end,
+                    "start_recording_ns": start - rec_offset,
+                    "end_recording_ns": end - rec_offset,
+                    "start_utc": utc(start),
+                    "end_utc": utc(end),
+                    "text": line["text"],
+                    "language": s.get("language"),
+                    "confidence": round(min(1.0, conf), 4) if conf is not None else None,
+                    "avg_logprob": s.get("avg_logprob"),
+                    "no_speech_prob": s.get("no_speech_prob"),
+                    "source": {
+                        "track_id": s["track_id"],
+                        "chunks": line["chunks"],
+                        "stt_raw": f"stt/{run_id}/{s['raw_ref']}",
+                    },
+                    "words": line["words"],
+                    "overlaps_with": [],
+                }
+            )
+    segments.sort(
+        key=lambda x: (x["start_offset_ns"], x["end_offset_ns"], x["speaker"]["participant_id"])
+    )
     # Cross-reference overlaps between different speakers (sorted by start).
     for i, a in enumerate(segments):
         for b in segments[i + 1 :]:

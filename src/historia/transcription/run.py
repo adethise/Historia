@@ -133,6 +133,20 @@ class RunReport:
     error: str | None = None
     transcript_dir: str | None = None
     export_error: str | None = None
+    # Wall-clock timing of the run (model load included), and the track audio it covered.
+    duration_s: float = 0.0
+    model_load_s: float = 0.0
+    audio_s: float = 0.0
+
+    @property
+    def speed_x(self) -> float | None:
+        """Track audio seconds per wall-clock second over the whole run."""
+        return self.audio_s / self.duration_s if self.duration_s > 0 and self.audio_s else None
+
+
+def format_duration(seconds: float) -> str:
+    s = int(round(max(0.0, seconds)))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
 def _write_json(path: Any, obj: dict[str, Any], *, new: bool = False) -> None:
@@ -261,6 +275,19 @@ def _run(
 
     spans = [_track_span(t) for t in tracks]
     tracker = _Tracker(sum(e - s for s, e in spans), len(tracks), progress)
+    report.audio_s = sum(e - s for s, e in spans) / SAMPLE_RATE
+    started = time.monotonic()
+
+    def timing() -> dict[str, Any]:
+        report.duration_s = time.monotonic() - started
+        speed = report.speed_x
+        return {
+            "duration_s": round(report.duration_s, 1),
+            "model_load_s": round(report.model_load_s, 1),
+            "audio_s": round(report.audio_s, 1),
+            "speed_x": round(speed, 2) if speed else None,
+        }
+
     try:
         tracker.report("checking audio")
         for t in tracks:
@@ -270,7 +297,9 @@ def _run(
         load = getattr(stt, "load", None)
         if callable(load) and any(e > s for s, e in spans):
             tracker.report("loading model")
+            load_started = time.monotonic()
             load()
+            report.model_load_s = time.monotonic() - load_started
             run_meta["stt"] = stt.describe()  # the device actually in use after loading
             _write_json(run_dir / "run.json", run_meta)
         done_before = 0
@@ -296,13 +325,24 @@ def _run(
         report.error = f"{type(e).__name__}: {e}"
         if isinstance(e, KeyboardInterrupt):
             report.error = "interrupted by user"
-        run_meta.update(status="failed", ended_utc=now(), error=report.error, stt=stt.describe())
+        run_meta.update(
+            status="failed",
+            ended_utc=now(),
+            error=report.error,
+            stt=stt.describe(),
+            timing=timing(),
+        )
         _write_json(run_dir / "run.json", run_meta)
-        runs[-1].update(status="failed", error=report.error)
+        runs[-1].update(status="failed", error=report.error, duration_s=round(report.duration_s, 1))
         set_state(SessionState.TRANSCRIPTION_FAILED, run_id=run_id, error=report.error)
         if isinstance(e, KeyboardInterrupt):
             raise
-        log.error("transcription run %s failed: %s", run_id, type(e).__name__)
+        log.error(
+            "transcription run %s failed after %s: %s",
+            run_id,
+            format_duration(report.duration_s),
+            type(e).__name__,
+        )
         return report
 
     report.status = "completed"
@@ -316,9 +356,23 @@ def _run(
             "skipped_silent_windows": report.skipped_silent_windows,
             "filtered_segments": report.filtered_segments,
         },
+        timing=timing(),
     )
     _write_json(run_dir / "run.json", run_meta)
-    runs[-1].update(status="completed", ended_utc=run_meta["ended_utc"], segments=report.segments)
+    runs[-1].update(
+        status="completed",
+        ended_utc=run_meta["ended_utc"],
+        segments=report.segments,
+        duration_s=round(report.duration_s, 1),
+    )
+    log.info(
+        "transcription run %s completed in %s (model load %s; %.0f s of track audio, %s)",
+        run_id,
+        format_duration(report.duration_s),
+        format_duration(report.model_load_s),
+        report.audio_s,
+        f"{report.speed_x:.1f}x real time" if report.speed_x else "no audio",
+    )
     manifest["current_stt_run"] = run_id
     set_state(SessionState.TRANSCRIBED, run_id=run_id)
     tracker.report("exporting")

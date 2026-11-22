@@ -45,9 +45,11 @@ test in `docs/gate-test.md`, then a first real session.
   `uv run python scripts/check_discord_setup.py`), `npm test --prefix sidecar`.
 - Operator docs: `docs/operator-guide.md`; install: `scripts/install.ps1`.
 - Known open items: the discord.js #11653 workaround is unit-tested only; real
-  desktop clients (vs. bots) are validated by the gate test; `large-v3` speed is
-  measured on synthetic audio (~24× real time end to end on an RTX 4090, ADR 0007)
-  but not yet on a real multi-hour session.
+  desktop clients (vs. bots) are validated by the gate test. First real session
+  (2026-11-21, 4 h 37 min, 5 players, French) captured cleanly and transcribed in
+  59 min (~23× real time); transcript lines are now split at pauses (ADR 0008).
+  Undecryptable packets appeared only on tracks opened after a rejoin (~1 s per
+  rejoin, cause not yet known).
 ## Starting Phase 1
 
 1. Write `docs/plans/phase-1.md`: the implementation plan for Phase 1 in

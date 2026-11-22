@@ -1,7 +1,8 @@
 # 0005 — Local speech-to-text with faster-whisper
 
 - Status: Accepted; amended by 0007 (no silent CPU fallback; NVIDIA libraries;
-  progress reporting)
+  progress reporting) and 0008 (transcript lines split at pauses; real-session
+  speed)
 - Date: 2026-11-20
 
 ## Context

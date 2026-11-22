@@ -261,10 +261,16 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         say("!" * 72)
         say(f"WARNING: {warning}")
         say("!" * 72)
+    import time as _time
+
+    from historia.transcription.run import format_duration
+
     ok = True
     titles = {s.id: s.title for s in chronicle.list_sessions()}
+    batch_started = _time.monotonic()
     for n, sid in enumerate(targets, 1):
         say(f"session: {n}/{len(targets)} {titles.get(sid) or sid}")
+        started = _time.monotonic()
         try:
             report = transcribe_session(
                 chronicle, sid, stt, SystemClock(), progress=ProgressPrinter(stt)
@@ -276,17 +282,21 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         except SttDeviceError as e:
             say(f"ERROR: {e}")
             return 3
+        took = format_duration(_time.monotonic() - started)  # export included
+        speed = f", {report.speed_x:.1f}x real time" if report.speed_x else ""
         if report.status == "completed":
-            say(f"   done: {report.segments} segment(s), run {report.run_id}")
+            say(f"   done: {report.segments} segment(s) in {took}{speed}, run {report.run_id}")
             if report.transcript_dir:
                 say(f"   transcript: {Path(report.transcript_dir) / 'transcript.md'}")
             if report.export_error:
                 say(f"   export failed ({report.export_error}); run: historia export")
         else:
-            say(f"   FAILED ({report.error}); audio is untouched, run again to retry")
+            say(f"   FAILED after {took} ({report.error}); audio is untouched, run again to retry")
             ok = False
             if report.error and report.error.startswith("SttDeviceError"):
                 return 3  # the next session would fail the same way
+    batch_took = format_duration(_time.monotonic() - batch_started)
+    say(f"finished: {len(targets)} session(s) in {batch_took}")
     return 0 if ok else 1
 
 
