@@ -6,6 +6,13 @@ people on real Discord clients.
 
 Total time is about 25 minutes. Run it before the first real session.
 
+> **Status (2026-11-22):** the Phase 1 checkpoint was closed without this test.
+> The first real session (5 people, 4½ hours) was accepted as sufficient
+> evidence; see `docs/plans/phase-1.md`, "Checkpoint outcome". Keep this script
+> to re-check the cases a real session doesn't exercise (exclusion, a pending
+> late joiner, withdrawal, bot disconnect), for example after a Discord or
+> `@discordjs/voice` update.
+
 ## People and setup
 
 - **A, the operator:** runs Historia on the Windows PC (Discord desktop app).

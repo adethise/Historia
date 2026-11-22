@@ -232,3 +232,35 @@ and its test.
   server and channel → consent → record → stop → transcribe → open
   `transcript.md`.
 - The final gate (needs the user): `docs/gate-test.md` with two people.
+
+## Checkpoint outcome (2026-11-22): closed
+
+The user closed the Phase 1 checkpoint and judged the first real session
+sufficient instead of the scripted two-person gate test. That session was
+recorded 2026-11-21 (Chronicle *Kingmaker*): 4 h 37 min, 5 people on real
+Discord desktop clients, all consenting. It was transcribed in 59 min and
+merged into `main` at 6dc4a58. `historia verify` on it passes every check.
+
+| Exit gate (`CLAUDE.md`) | Evidence |
+|---|---|
+| Separate, playable files | 5 participants, each with their own tracks (9 tracks, 2,750 chunks), every chunk playable and matching its checksum. |
+| Overlapping speech on both tracks | 862 s of overlapping speech across the 10 speaker pairs, kept on each track. |
+| Timestamps align for merging | The 5 tracks merged into one time-ordered transcript that reads as coherent dialogue (with lines split at pauses, ADR 0008). Not measured with the scripted clap test. |
+| Late join / reconnect traceable, nothing overwritten | 3 participants dropped and rejoined (3, 2, and 2 intervals); each rejoin opened a new track, and no chunk file was shared or overwritten. |
+| Killing STT leaves audio intact and retryable | Not exercised in the real session; covered by `tests/transcription/test_kill_worker.py`, which kills a real worker process. After the real run, every chunk still matches its checksum. |
+| Stop gives a complete manifest and terminal state | Stopped by the operator → Captured → Transcribed; every track closed with an end time. |
+
+Not shown with real people, and covered only by automated or bot-driven tests:
+- excluding a person who is present;
+- a late joiner whose consent is still pending;
+- withdrawal of consent;
+- the bot being disconnected (Interrupted);
+- crash recovery.
+
+`docs/gate-test.md` stays available to re-check these by hand, for example after
+a Discord or `@discordjs/voice` update.
+
+Open items carried forward:
+- about 1 s of undecryptable packets on tracks opened after a rejoin (cause
+  unknown);
+- the discord.js #11653 workaround is validated by unit tests only.

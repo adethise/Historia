@@ -23,17 +23,19 @@ whole roadmap at once.
 - `docs/plans/` — one implementation plan per phase (created by the agent that
   starts the phase).
 
-## Project state (2026-11-20)
+## Project state (2026-11-22)
 
-Phase 1 is implemented on branch `phase-1` (plan: `docs/plans/phase-1.md`,
-increments 1–12 done) and is waiting at its human checkpoint: the two-person gate
-test in `docs/gate-test.md`, then a first real session.
+Phase 1 is complete and merged into `main` (plan: `docs/plans/phase-1.md`). The
+user closed its checkpoint on the strength of the first real session instead of
+the scripted two-person gate test. The evidence for each exit gate is in the
+plan's "Checkpoint outcome". Phase 2 has not started.
 
 - Stack: uv + Python 3.12 (ADR 0002); Node sidecar for Discord voice receive with
   DAVE (`sidecar/`, ADR 0003); Ogg Opus pass-through, 30 s chunks, shared timeline
   (ADR 0004); local faster-whisper STT (ADR 0005), GPU-only by default with
   NVIDIA's cuBLAS/cuDNN as the `cuda` extra and no silent CPU fallback (ADR 0007);
-  PySide6 window, Chronicles, Credential Manager token (ADR 0006).
+  transcript lines split at pauses (ADR 0008); PySide6 window, Chronicles,
+  Credential Manager token (ADR 0006).
 - Code: `core/` (records, consent, state machine), `storage/` (Chronicles, vault,
   atomic files, session lock), `capture/` (port, timeline, Ogg muxer, sidecar
   supervisor, `DiscordService`), `recording/` (session engine, runner thread,
@@ -44,62 +46,39 @@ test in `docs/gate-test.md`, then a first real session.
   Discord with the test bots in the git-ignored `.env`; check them with
   `uv run python scripts/check_discord_setup.py`), `npm test --prefix sidecar`.
 - Operator docs: `docs/operator-guide.md`; install: `scripts/install.ps1`.
-- Known open items: the discord.js #11653 workaround is unit-tested only; real
-  desktop clients (vs. bots) are validated by the gate test. First real session
-  (2026-11-21, 4 h 37 min, 5 players, French) captured cleanly and transcribed in
-  59 min (~23× real time); transcript lines are now split at pauses (ADR 0008).
-  Undecryptable packets appeared only on tracks opened after a rejoin (~1 s per
-  rejoin, cause not yet known).
-## Starting Phase 1
+- First real session (2026-11-21, 4 h 37 min, 5 players, French): captured
+  cleanly; transcribed in 59 min (~23× real time).
+- Known open items:
+  - Undecryptable packets appear only on tracks opened after a rejoin (~1 s per
+    rejoin, cause not yet known).
+  - The discord.js #11653 workaround is unit-tested only.
+  - Exclusion of a present person, a pending late joiner, withdrawal, and bot
+    disconnect are tested automatically but not yet with real clients
+    (`docs/gate-test.md` covers them).
+  - Names are often misheard; the glossary is Phase 2 scope.
 
-1. Write `docs/plans/phase-1.md`: the implementation plan for Phase 1 in
+## Starting Phase 2
+
+1. Write `docs/plans/phase-2.md`: the implementation plan for Phase 2 in
    `docs/roadmap.md`, ordered as small verifiable increments, each naming the
-   audio-loss or misattribution failure mode it guards against and its test.
+   evidence-loss or misattribution failure mode it guards against and its test.
    Present the plan to the user before implementing.
-2. Set up tooling (environment manager, test runner, linter) and record the
-   choice in an ADR.
-3. Validate Discord per-user voice receive on Windows before building anything
-   that depends on it. Check library support for receive and for Discord's voice
-   end-to-end encryption (DAVE); a Node `@discordjs/voice` sidecar running as a
-   native Windows process is the documented fallback. Record the stack, archival
-   audio format, chunk length, and timeline/silence strategy in ADRs.
-4. Build the rest of Phase 1 behind the ports in `architecture.md`. The
-   developer can self-test with two Discord accounts; the phase ends at the
-   two-person gate test and the first real session, which need the user.
+2. Record any durable choice (review shell, playback, overlay format, index) in
+   an ADR.
 
-## Current phase: Phase 1 — capture and transcription
+## Current phase: Phase 2 — review and correction
 
-Implement only the shortest dependable path to:
+Goal and scope are in `docs/roadmap.md`. In short: a reviewer can hear the source
+behind any transcript line and correct text, speaker, time bounds, and names in
+an append-only overlay that never rewrites raw audio or raw STT output. Name
+corrections grow the campaign glossary.
 
-1. Connect a bot to a user-selected Discord voice channel.
-2. Require an explicit session name and a consent decision for every participant.
-3. Start and stop recording only through a deliberate user action.
-4. Write each consenting participant to an independent source audio track.
-5. Preserve Discord user ID, display name snapshot, UTC time, monotonic offset,
-   join/leave intervals, and track/chunk identity.
-6. Finalize recordings safely on normal stop, participant disconnect, bot
-   disconnect, or application shutdown.
-7. Transcribe saved tracks after capture and merge them into a timestamp-ordered,
-   speaker-attributed transcript.
-8. Export machine-readable JSONL and readable Markdown.
+The phase ends at its human checkpoint: reviewers correct the real Phase 1
+sessions.
 
-Do not make the survival of source audio depend on STT, an LLM, the GUI, or network
-access beyond Discord voice reception.
-
-## Phase 1 exit gates
-
-Before a real session, demonstrate all of the following with at least two people
-(this is the Phase 1 human checkpoint; prepare a scripted test for the user to run):
-
-- Both speakers produce separate, playable files.
-- Overlapping speech is preserved on both tracks.
-- Track timestamps align closely enough to merge transcript segments.
-- A late join and reconnect create traceable intervals without overwriting data.
-- Killing STT leaves all source audio intact and retryable.
-- Stopping a session produces a complete manifest and an explicit terminal state.
-
-Prefer a small CLI or minimal native control window over a polished GUI. Do not
-allow visual design work to delay the recording test.
+Everything built in Phase 1 stays binding: the consent rules, the evidence vault,
+and recording that never depends on STT, an LLM, the GUI, or network access
+beyond Discord voice reception.
 
 ## Hard product rules
 
@@ -142,11 +121,10 @@ within a recording. Never rely on display names as keys. Version schemas and ski
 definitions. Record provider, model, parameters, prompt/schema version, input IDs,
 start/end time, status, and cost/usage when available for each derived run.
 
-## Later phases (do not implement during Phase 1)
+## Later phases (do not implement during Phase 2)
 
 See `docs/roadmap.md` for scope:
 
-- Phase 2: review, source playback, and the correction overlay.
 - Phase 3: relevance and IC/OOC classification.
 - Phase 4: claims and canon.
 - Phase 5: events, characters, notes, character histories, and search.

@@ -51,11 +51,12 @@ Text-to-speech, screen capture/OCR/VTT observation, always-on recording,
 autonomous canon changes, player ranking. Revisit only from demonstrated need,
 with an ADR; any adoption becomes a new phase.
 
-### Current state (2026-11-20)
+### Current state (2026-11-22)
 
-Phase 1 is implemented (branch `phase-1`) and waiting at its human checkpoint:
-the two-person gate test (`docs/gate-test.md`) and a first real session. See
-`CLAUDE.md` for details.
+Phase 1 is complete and merged into `main`. Its checkpoint was closed on the
+strength of a real 4½-hour, five-person session, instead of the scripted
+two-person gate test (evidence: `docs/plans/phase-1.md`, "Checkpoint outcome").
+Phase 2 is next and has not started. See `CLAUDE.md` for details.
 
 ## 2. Phase overview
 
