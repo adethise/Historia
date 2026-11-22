@@ -56,7 +56,8 @@ with an ADR; any adoption becomes a new phase.
 Phase 1 is complete and merged into `main`. Its checkpoint was closed on the
 strength of a real 4½-hour, five-person session, instead of the scripted
 two-person gate test (evidence: `docs/plans/phase-1.md`, "Checkpoint outcome").
-Phase 2 is next and has not started. See `CLAUDE.md` for details.
+Phase 2 is implemented on branch `phase-2` (plan: `docs/plans/phase-2.md`) and waits
+for its human checkpoint: reviewers correct the real sessions. See `CLAUDE.md`.
 
 ## 2. Phase overview
 

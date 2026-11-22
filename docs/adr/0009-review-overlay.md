@@ -32,12 +32,13 @@ sessions/<session>/corrections/
 ├── base.json          # written once: base id, stt_run_id, line rule (export
 │                      # schema, split gap, max word), line_count, lines_sha256,
 │                      # created_utc, created_by
-├── lines.jsonl        # written once (write_new_file): the line projection at that moment
+├── lines-<base>.jsonl # written once (write_new_file): the line projection at that moment
 ├── corrections.jsonl  # append-only correction events (fsynced, torn-tail tolerant)
+├── audit-sample.json  # seeded random sample of base lines, written once (Phase 2 flags)
 └── .lock              # review lock: one reviewing process per session
 ```
 
-`lines.jsonl` is never rewritten. Opening a session checks its hash against
+The lines file is never rewritten, except by deleting a participant's data (design study §9), which also rewrites `base.json`. Opening a session checks its hash against
 `base.json`. A mismatch is reported, and the session opens read-only. Phase 2
 has one base per session. Moving corrections onto a new run ("rebase") is
 deferred: it needs a reviewed migration, not an automatic one.
@@ -97,7 +98,7 @@ measured slowdown needs one.
   review. Tests hash them before and after every operation.
 - Re-exporting or re-transcribing a session cannot move or orphan a correction.
   The cost is that corrections belong to one base until rebasing is designed.
-- `lines.jsonl` duplicates a few MB per session.
+- The frozen lines duplicate a few MB per session.
 - Any revision, and who changed what and why, can be reconstructed from one
   journal.
 - A crash loses at most the event being appended. A torn last line is reported

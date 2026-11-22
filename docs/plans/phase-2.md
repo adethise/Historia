@@ -271,3 +271,69 @@ unchanged.
   playback speed control.
 - Typographic normalization; making any STT glossary use the default before the
   harness shows a gain.
+
+## Implementation status (2026-11-22)
+
+Branch `phase-2`. Each increment was committed with its tests passing.
+
+| # | Increment | Status | Main tests |
+|---|---|---|---|
+| 1 | Review base, journal, fold | done | `tests/review/test_session.py` |
+| 2–3 | Split, bounds, effective export, `historia review` | done | `tests/review/test_effective.py` (incl. a property test of chunk spans) |
+| 4 | Playback | done | `tests/playback/test_playback.py` (+ a real-device tone test, `-m slow`) |
+| 5 | Review tab | done | `tests/gui/test_review_page.py` |
+| 6 | Durable glossary | done | `tests/review/test_glossary.py`, backup scenario in `test_suggestions.py` and `tests/gui/test_review_glossary.py` |
+| 7 | Suggestions, bulk correction, name cards | done | `tests/review/test_suggestions.py` |
+| 8 | Flags, audit sample | done | `tests/review/test_flags.py` |
+| 9 | Evaluation harness | done | `tests/evaluation/` (+ a tiny-Whisper experiment, `-m slow`) |
+| 10 | Glossary comparison run, alternative readings | done | `tests/review/test_comparison.py` |
+| 11 | Export and deletion with preview | done | `tests/review/test_manage.py` |
+| 12 | Deleting one participant | done | `tests/review/test_delete_participant.py` (incl. crash and resume) |
+| 13 | Docs and dry run | done | see below |
+| 14 | Human checkpoint | **next** | — |
+
+Deviations from the plan, all found by tests:
+- **Name-like spellings.** A capitalized word at the start of a line also counts
+  as name-like if that spelling never appears in lowercase. Whisper capitalizes
+  every line start, so names that only open lines were invisible before.
+- **Lowercase matches.** A lowercase occurrence of a capitalized variant (*la
+  sérine* for *Sérine*) is always ambiguous and never ticked. The "ordinary
+  word" mark is proposed only for a misheard form that is itself lowercase.
+- **Glossary order.** Glossary events carry a Lamport number. Events written
+  together share a timestamp, so time order alone could fold a variant before
+  its entry.
+- **Phase 1 bug fixed.** `append_jsonl` appended straight onto a torn last line,
+  so the first record written after a crash (for example by recovery) merged
+  into it and was lost.
+- **Keyboard handling.** Keys in the Review tab use an event filter instead of
+  `QShortcut`, which needs an active window.
+- **No `historia manage` CLI.** Export and deletion are GUI-only (Sessions tab
+  → Manage…); the library (`review.manage`) is tested directly.
+
+### Dry run on a copy of the real session (local, read-only on the original)
+
+The whole loop ran on a scratchpad copy of the 2026-11-21 session:
+- **Opening:** 7,103 lines open in 0.26 s; filtering takes 0.03 s.
+- **Playback:** a line starts playing in 44 ms (one track) or 143 ms (mixed).
+- **Name cards:** clustering takes 0.6 s. The top card (93 tokens, 10
+  spellings) wrote 11 corrections and a glossary entry with 8 variants in 0.6 s.
+- **Triage:** flags take 0.16 s and mark 493 lines (482 uncertain-word lines,
+  10 bleed lines, 2 long lines). The audit sample has 100 lines over all 5
+  speakers.
+- **Export:** the corrected transcript has 7,103 lines, each with its chunk
+  spans.
+- **Restart:** same revision, no conflicts.
+- **Evidence:** every evidence file (audio, STT runs, raw transcript, manifest,
+  audit log) is byte-identical before and after.
+
+### Not verified
+- The Review tab on a real display. GUI tests run offscreen; no one has clicked
+  through it yet.
+- Playing real speech aloud: only a synthetic tone was played on this
+  machine's output device.
+- The precision of the default ticks on name cards, which pre-tick every
+  capitalized spelling. In the dry run, accepting the defaults also accepted
+  rare spellings that may belong to another word. Reviewers must look at the
+  card; the checkpoint will show how often they untick.
+- Any accuracy benefit of glossary hotwords, other models, or per-region
+  decoding: this waits for reviewed gold text at the checkpoint (`historia eval`).

@@ -28,7 +28,8 @@ whole roadmap at once.
 Phase 1 is complete and merged into `main` (plan: `docs/plans/phase-1.md`). The
 user closed its checkpoint on the strength of the first real session instead of
 the scripted two-person gate test. The evidence for each exit gate is in the
-plan's "Checkpoint outcome". Phase 2 has not started.
+plan's "Checkpoint outcome". Phase 2 is implemented on branch `phase-2` and waits
+for its human checkpoint (reviewers correct the real sessions).
 
 - Stack: uv + Python 3.12 (ADR 0002); Node sidecar for Discord voice receive with
   DAVE (`sidecar/`, ADR 0003); Ogg Opus pass-through, 30 s chunks, shared timeline
@@ -39,9 +40,12 @@ plan's "Checkpoint outcome". Phase 2 has not started.
 - Code: `core/` (records, consent, state machine), `storage/` (Chronicles, vault,
   atomic files, session lock), `capture/` (port, timeline, Ogg muxer, sidecar
   supervisor, `DiscordService`), `recording/` (session engine, runner thread,
-  recovery), `transcription/` (runs, Whisper adapter, export), `gui/`, `cli.py`,
-  `verify.py`, `logs.py`. `uv run historia` opens the window; subcommands are the
-  CLI.
+  recovery), `transcription/` (runs, Whisper adapter, export), `review/` (Phase 2:
+  review base, correction journal and fold, effective export, glossary, matching,
+  suggestions and name clusters, flags and audit sample, export/deletion),
+  `playback/` (span decoding, sounddevice output), `evaluation/` (STT metrics and
+  harness), `gui/` (incl. the Review tab), `cli.py`, `verify.py`, `logs.py`.
+  `uv run historia` opens the window; subcommands are the CLI.
 - Tests: `uv run pytest` (fast), `-m slow` (real Whisper tiny), `-m live` (real
   Discord with the test bots in the git-ignored `.env`; check them with
   `uv run python scripts/check_discord_setup.py`), `npm test --prefix sidecar`.
@@ -55,19 +59,24 @@ plan's "Checkpoint outcome". Phase 2 has not started.
   - Exclusion of a present person, a pending late joiner, withdrawal, and bot
     disconnect are tested automatically but not yet with real clients
     (`docs/gate-test.md` covers them).
-  - Names are often misheard; the glossary is Phase 2 scope.
+  - Names are often misheard *confidently*; Phase 2 handles them with name cards,
+    the glossary, and reviewed bulk correction.
 
-## Phase 2 in progress (branch `phase-2`)
+## Phase 2 status (branch `phase-2`, 2026-11-22)
 
-- Design study: `docs/plans/phase-2-design.md`. Plan, approved 2026-11-22:
-  `docs/plans/phase-2.md`. Decisions: ADRs 0009 (review overlay), 0010
-  (glossary and suggestions), 0011 (playback).
+- Design study: `docs/plans/phase-2-design.md`. Plan (approved) and
+  per-increment status: `docs/plans/phase-2.md`. Decisions: ADRs 0009 (review
+  overlay), 0010 (glossary and suggestions), 0011 (playback).
+- Increments 1–13 are implemented and tested. The human checkpoint is next:
+  reviewers correct the real Phase 1 session(s), create and review the audit
+  sample, then run `historia eval` to decide whether glossary hotwords (or
+  another model) become a default (ADR 0010's open question).
 - The corrected (effective) transcript is the reference for Phase 3+.
-- Glossary knowledge must survive restoring an earlier backup (ADR 0010: per-user
-  mirror, union reconcile).
+- Glossary knowledge survives restoring an earlier backup (per-user mirror,
+  union reconcile on open).
 - Glossary use inside STT stays opt-in and measured: `initial_prompt` only
   reaches the first 30 s of each window under our settings, and `hotwords` is
-  truncated at 223 tokens.
+  truncated at 223 tokens (about 100 names).
 
 ## Current phase: Phase 2 — review and correction
 

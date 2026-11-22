@@ -867,3 +867,26 @@ Rules:
 
 This is the last increment of the phase because it is the most dangerous code.
 It is tested against fixtures only.
+
+---
+
+## 10. After implementation: what the real session showed
+
+Measured on a scratchpad copy of the real session, with names anonymized:
+- **Clusters.** Name clustering found 58 cards, 52 of them with several
+  spellings. The seven largest are all real recurring names, with token and
+  spelling counts of 93/10, 71/13, 48/4, 38/6, 36/4, 26/8 and 21/8. This
+  confirms N1: a handful of cards covers the dominant error. The noise is mostly
+  ordinary words that Whisper capitalized once or twice; they sort last because
+  cards are ordered by how often a spelling is *capitalized*.
+- **Split names.** One name can still be split over two or three cards (a rare
+  spelling family clusters on its own). Choosing the same canonical spelling on
+  each card merges them into one glossary entry.
+- **Flags.** 6.9% of lines are flagged, consistent with §2. Bleed is rare
+  (5 pairs).
+- **Hotword budget.** With the real tokenizer, 5 names use 10 of the 223
+  hotword tokens, so the truncation limit allows roughly 100 names.
+
+These numbers change no decision in §6. The open question remains whether
+glossary hotwords help without damage. It is answered by `historia eval` once
+reviewers have produced gold text.
