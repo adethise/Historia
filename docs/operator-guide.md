@@ -286,6 +286,10 @@ taught it are found in later sessions straight away.
 - **Audit sample**: **Create audit sample** picks 100 random lines spread over
   speakers and the session. Reviewing them carefully (R) gives an honest measure
   of transcription quality, and reference text for `historia eval`.
+- **Verification sample** (◇): lines drawn by an evaluation script, when one
+  asks for listening (see `docs/plans/phase-2-hint-evaluation.md`). Listen to
+  each line, fix what was really said, then press **R**. If you can't tell, press
+  **U**. The top bar counts how many are checked.
 - **Corrected**, **Unclear**, **Excluded**.
 
 **Glossary comparison run (experimental).** On the Sessions tab, tick **Glossary
@@ -370,6 +374,7 @@ uv run historia review status --chronicle "D:\Campaigns\Thousands" --session <id
 uv run historia review export --chronicle "D:\Campaigns\Thousands" --session <id>
 uv run historia review history --chronicle "D:\Campaigns\Thousands" --session <id> --line <line id>
 uv run historia transcribe --chronicle "D:\Campaigns\Thousands" --session <id> --glossary-hotwords
+uv run historia transcribe --chronicle "D:\Campaigns\Thousands" --session <id> --hotwords "Skorn, Vugim"
 uv run historia eval baseline --chronicle "D:\Campaigns\Thousands" --session <id>
 uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --name plain
 uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --name hotwords --glossary-hotwords
@@ -378,7 +383,9 @@ uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --n
 `historia eval` measures transcription quality against the lines reviewers
 corrected or marked reviewed (and the audit sample). `baseline` scores the
 original run. `stt` decodes each of those lines again under a candidate setting.
-Compare two `stt` runs made the same way, for example `plain` against
+`--hotwords "Name, Name"` hints an explicit list instead of the glossary (the
+glossary is not read). Compare two `stt` runs made the same way, for example
+`plain` against
 `hotwords`: look at name precision and recall and at **damage** (how many lines a
 reviewer confirmed would change). Every result, failed runs included, is kept in
 `evaluation\runs.jsonl` inside the Chronicle.

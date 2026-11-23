@@ -51,7 +51,13 @@ from historia.playback.player import Player, player_for
 from historia.playback.port import PlaybackUnavailable
 from historia.review.base import BaseError
 from historia.review.effective import export_effective, raw_words
-from historia.review.flags import create_audit_sample, flags, load_audit_sample
+from historia.review.flags import (
+    create_audit_sample,
+    effective_lines,
+    flags,
+    load_audit_sample,
+    load_verification_sample,
+)
 from historia.review.fold import EXCLUDE_REASONS, EffectiveLine
 from historia.review.glossary import Glossary, GlossaryError
 from historia.review.matching import changed_phrases, fold, looks_like_name, tokens
@@ -547,20 +553,14 @@ class ReviewPage(QWidget):
 
     def _refresh_flags(self) -> None:
         if self.review is None:
-            self.model.line_flags, self.model.audit = {}, set()
+            self.model.line_flags, self.model.audit, self.model.verify = {}, set(), set()
             return
         self.model.line_flags = flags(self.review)
         sample = load_audit_sample(self.review)
-        self.model.audit = set()
-        for base_id in sample or []:
-            line = self.review.state.lines.get(base_id)
-            stack = [line] if line else []
-            while stack:
-                cur = stack.pop()
-                if cur.hidden:
-                    stack += [self.review.state.lines[c] for c in cur.children]
-                else:
-                    self.model.audit.add(cur.id)
+        self.model.audit = {x.id for x in effective_lines(self.review, sample or [])}
+        verification = load_verification_sample(self.review)
+        ids = verification["line_ids"] if verification else []
+        self.model.verify = {x.id for x in effective_lines(self.review, ids)}
         self.audit_button.setEnabled(sample is None and not self.review.read_only)
         runs = comparison_runs(self.review)
         self.model.alts = alt_readings(self.review, runs[-1]["id"]) if runs else {}
@@ -607,7 +607,13 @@ class ReviewPage(QWidget):
             self.revision_label.setText("")
             return
         corrected = sum(1 for x in r.lines() if x.corrected)
-        self.revision_label.setText(f"Revision {r.revision} · {corrected} line(s) corrected")
+        text = f"Revision {r.revision} · {corrected} line(s) corrected"
+        verification = load_verification_sample(r)
+        if verification:
+            lines = effective_lines(r, verification["line_ids"])
+            done = sum(1 for x in lines if x.reviewed or x.unclear is not None)
+            text += f" · verification sample {done}/{len(lines)} checked"
+        self.revision_label.setText(text)
 
     # -- selection -----------------------------------------------------------------------
 
@@ -682,6 +688,8 @@ class ReviewPage(QWidget):
         state += [f.detail for f in self.model.line_flags.get(line.id, [])]
         if line.id in self.model.audit:
             state.append("in the audit sample")
+        if line.id in self.model.verify:
+            state.append("in the verification sample")
         heard_on = self._track_owner(line.track_id)
         if heard_on != line.participant_id:
             state.append(f"heard on {self.model.name(heard_on)}'s microphone")

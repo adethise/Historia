@@ -96,3 +96,40 @@ def test_hotword_truncation_and_prompt_scope_are_recorded() -> None:
     assert "first 30 s" in g["initial_prompt"]["scope"]
     plain = FasterWhisperStt(model="tiny", device="cpu")
     assert plain.describe()["guidance"] is None
+
+
+def test_explicit_hotword_list_makes_a_comparison_run_without_the_glossary(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """Evaluation (2026-11-23): a run hinted with a short, explicit list of names.
+    Guard: the list must not touch the glossary (a copy shares its per-user mirror)."""
+    from historia import cli
+    from historia.transcription import whisper
+
+    chronicle, vault = scripted_session(tmp_path, SCRIPT)
+    seen: dict = {}
+
+    def fake(**kw):
+        seen.update(kw)
+        return ScriptedStt(_texts_by_track(SCRIPT))
+
+    monkeypatch.setattr(whisper, "FasterWhisperStt", fake)
+    glossary_dir = chronicle.root / "glossary"
+    before = sorted(p.name for p in glossary_dir.glob("*")) if glossary_dir.exists() else []
+    args = ["transcribe", "--chronicle", str(chronicle.root), "--session", vault.id]
+    code = cli.main([*args, "--hotwords", "Skorn, Vugim , Aube d'Or, Skorn"])
+    assert code == 0
+    assert seen["hotwords"] == "Skorn Vugim Aube d'Or"
+    assert seen["prompt_source"] == {"explicit_list": ["Skorn", "Vugim", "Aube d'Or"]}
+    assert "3 listed name(s) as hotwords" in capsys.readouterr().out
+    after = sorted(p.name for p in glossary_dir.glob("*")) if glossary_dir.exists() else []
+    assert after == before
+    with ReviewSession(vault, FakeClock(), write=False) as r:
+        runs = comparison_runs(r)
+    assert len(runs) == 1 and vault.read_manifest()["current_stt_run"] != runs[0]["id"]
+    try:
+        cli.main([*args, "--hotwords", "Skorn", "--glossary-hotwords"])
+    except SystemExit as e:
+        assert "not both" in str(e)
+    else:
+        raise AssertionError("both options were accepted")

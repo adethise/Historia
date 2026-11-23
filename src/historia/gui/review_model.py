@@ -22,6 +22,7 @@ FILTERS = (
     "Bleed",
     "Alt readings",
     "Audit sample",
+    "Verification sample",
 )
 Index = QModelIndex | QPersistentModelIndex
 
@@ -45,6 +46,7 @@ MARK_LEGEND: tuple[tuple[str, str], ...] = (
     ("⚑", "Flagged: the same words on another speaker's microphone at the same time"),
     ("≈", "The glossary comparison run heard something else"),
     ("◎", "In the audit sample"),
+    ("◇", "In the verification sample: listen, fix, then press R (or U if you can't tell)"),
     ("✎", "Corrected"),
     ("✓", "Marked reviewed"),
     ("?", "Marked unclear"),
@@ -59,6 +61,7 @@ def marks(
     audit: bool = False,
     alt: bool = False,
     names: bool = False,
+    verify: bool = False,
 ) -> str:
     out = []
     if names:
@@ -69,6 +72,8 @@ def marks(
         out.append("≈")
     if audit:
         out.append("◎")
+    if verify:
+        out.append("◇")
     if line.corrected:
         out.append("✎")
     if line.reviewed:
@@ -93,6 +98,7 @@ class LinesModel(QAbstractTableModel):
         self.show_raw = False
         self.line_flags: dict[str, list] = {}  # line id -> review.flags.Flag
         self.audit: set[str] = set()  # line ids in the audit sample
+        self.verify: set[str] = set()  # line ids in the verification sample
         self.alts: dict[str, Any] = {}  # line id -> AltReading from a comparison run
         self.name_spellings: set[str] = set()  # folded spellings still to check
         self.names: dict[str, list[str]] = {}  # line id -> its spellings still to check
@@ -144,6 +150,8 @@ class LinesModel(QAbstractTableModel):
             if self.filter == "Alt readings" and line.id not in self.alts:
                 continue
             if self.filter == "Audit sample" and line.id not in self.audit:
+                continue
+            if self.filter == "Verification sample" and line.id not in self.verify:
                 continue
             if self.filter == "Corrected" and not line.corrected:
                 continue
@@ -205,6 +213,7 @@ class LinesModel(QAbstractTableModel):
                 line.id in self.audit,
                 line.id in self.alts,
                 line.id in self.names,
+                line.id in self.verify,
             )
         if role == Qt.ItemDataRole.ToolTipRole and col == 2 and line.text != line.raw_text:
             return f"Heard as: {line.raw_text}"

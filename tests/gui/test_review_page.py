@@ -285,7 +285,7 @@ def test_legend_button_explains_every_mark(qtbot, services, reviewing) -> None:
         excluded="noise",
         base={"overlaps_with": ["x"]},
     )
-    drawn = marks(every, flagged=True, audit=True, alt=True, names=True).split()
+    drawn = marks(every, flagged=True, audit=True, alt=True, names=True, verify=True).split()
     assert drawn == [m for m, _ in MARK_LEGEND]  # same marks, same order
 
     chronicle, _, _ = reviewing
@@ -300,4 +300,32 @@ def test_legend_button_explains_every_mark(qtbot, services, reviewing) -> None:
     menu.popup(page.legend_button.mapToGlobal(page.legend_button.rect().bottomLeft()))
     qtbot.waitUntil(page.legend_label.isVisible)
     menu.close()
+    w.close()
+
+
+def test_verification_sample_filter_and_progress(qtbot, services, reviewing, dialogs) -> None:
+    """Evaluation (2026-11-23): lines drawn by a script, checked by listening."""
+    from historia.core.clock import FakeClock
+    from historia.review.flags import write_verification_sample
+    from historia.review.session import ReviewSession as Rs
+
+    chronicle, vault, _ = reviewing
+    with Rs(vault, FakeClock()) as r:
+        r.ensure_base("Ana")
+        ids = [r.lines()[0].id, r.lines()[2].id]
+        write_verification_sample(r, ids, "Ana", {"strata": {"test": 2}, "seed": 1})
+    w = _open(qtbot, services, chronicle)
+    page = w.review_page
+    assert "verification sample 0/2 checked" in page.revision_label.text()
+    page.filter_combo.setCurrentText("Verification sample")
+    assert [x.id for x in page.model.rows] == ids
+    assert "◇" in page.model.data(page.model.index(0, 3))
+    page.select_line(ids[0])
+    assert "in the verification sample" in page.line_header.text()
+    _press(qtbot, page.table, Qt.Key.Key_R)
+    assert "verification sample 1/2 checked" in page.revision_label.text()
+    page.select_line(ids[1])
+    dialogs["text"] = ""  # "What is unclear?" answered with no note: can't tell
+    _press(qtbot, page.table, Qt.Key.Key_U)
+    assert "verification sample 2/2 checked" in page.revision_label.text()
     w.close()

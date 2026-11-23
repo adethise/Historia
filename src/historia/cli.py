@@ -233,6 +233,11 @@ class ProgressPrinter:
         return stage
 
 
+def hotword_list(text: str) -> list[str]:
+    """ "Skorn, Vugim , Aube d'Or" -> ["Skorn", "Vugim", "Aube d'Or"] (order kept, no repeats)."""
+    return list(dict.fromkeys(t.strip() for t in text.split(",") if t.strip()))
+
+
 def cmd_transcribe(args: argparse.Namespace) -> int:
     from historia.transcription.run import TranscriptionError, transcribe_session
     from historia.transcription.whisper import FasterWhisperStt, SttDeviceError
@@ -243,7 +248,18 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         raise SystemExit(str(e)) from e
     hotwords = source = None
     purpose = "transcript"
-    if args.glossary_hotwords:
+    if args.hotwords and args.glossary_hotwords:
+        raise SystemExit("Use either --hotwords or --glossary-hotwords, not both.")
+    if args.hotwords:
+        # Opt-in comparison run with an explicit list (evaluation, ADR 0010): the
+        # glossary is not read or changed, and the list is recorded with the run.
+        terms = hotword_list(args.hotwords)
+        if not terms:
+            raise SystemExit("--hotwords is empty.")
+        hotwords = " ".join(terms)
+        source = {"explicit_list": terms}
+        purpose = "comparison"
+    elif args.glossary_hotwords:
         # Opt-in comparison run (ADR 0010): a separate run with the glossary as
         # hotwords; it never replaces the transcript run and is shown in review as
         # alternative readings.
@@ -277,8 +293,13 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         say(f"ERROR: {e}")
         return 3
     if purpose == "comparison":
+        what = (
+            f"{len(hotword_list(args.hotwords))} listed name(s)"
+            if args.hotwords
+            else f"{len(hotwords.split())} glossary word(s)"
+        )
         say(
-            f"Comparison run with {len(hotwords.split())} glossary word(s) as hotwords "
+            f"Comparison run with {what} as hotwords "
             "(experimental; the transcript run is not replaced)."
         )
     device = getattr(stt, "device", "")
@@ -544,9 +565,15 @@ def cmd_eval(args: argparse.Namespace) -> int:
         else:
             from historia.transcription.whisper import FasterWhisperStt, SttDeviceError
 
+            if args.hotwords and (args.glossary_hotwords or args.glossary_prompt):
+                raise SystemExit("Use either --hotwords or the glossary options, not both.")
             hotwords = " ".join(glossary.hotword_terms()) if args.glossary_hotwords else None
             prompt = ", ".join(glossary.hotword_terms()) if args.glossary_prompt else None
             source = {"glossary_revision": glossary.revision} if hotwords or prompt else None
+            if args.hotwords:
+                terms = hotword_list(args.hotwords)
+                hotwords = " ".join(terms) or None
+                source = {"explicit_list": terms}
             try:
                 stt = FasterWhisperStt(
                     model=args.model,
@@ -622,6 +649,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="experimental: an extra comparison run with the glossary as hotwords "
         "(never replaces the transcript; shown as alternative readings in review)",
     )
+    tr.add_argument(
+        "--hotwords",
+        metavar="NAMES",
+        help="experimental: like --glossary-hotwords, with an explicit comma-separated list "
+        '("Skorn, Vugim, Aube d\'Or"); the glossary is not read',
+    )
     tr.set_defaults(func=cmd_transcribe)
 
     ex = sub.add_parser("export", help="rebuild a session's transcript.md and segments.jsonl")
@@ -651,6 +684,7 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument(
         "--glossary-prompt", action="store_true", help="pass glossary names as initial_prompt"
     )
+    ev.add_argument("--hotwords", metavar="NAMES", help="explicit comma-separated hotword list")
     ev.add_argument("--context-s", type=float, default=20.0, help="audio around each line (max 30)")
     ev.add_argument("--limit", type=int, help="score only the first N reference lines")
     ev.set_defaults(func=cmd_eval)

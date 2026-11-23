@@ -220,6 +220,22 @@ lines would come back on the next open.
   come back as name candidates.
 - **Transcripts:** corrections it already made stay (the review overlay is
   separate). They are undone from the line's history.
+
+**Explicit hint lists and the checkpoint evaluation (amended 2026-11-23).**
+- **Explicit lists.** `historia transcribe --hotwords "A, B"` (and `historia eval
+  stt --hotwords`) make a comparison run hinted with an explicit list. The run
+  records the list (`source.explicit_list`). The glossary is neither read nor
+  changed.
+- **Why not edit a copy's glossary instead.** A copy of a Chronicle shares the
+  per-user glossary mirror, so removals made in the copy would reach the real
+  glossary.
+- **The first round settled one point.** The full glossary must not hint the
+  first transcription: 11 of 449 re-transcribed lines became subtitle credits.
+- **The rest is left to a fixed protocol.** Whether a short list (the player
+  characters) should hint the transcription, or names should be taken from a
+  hinted run as suggestions, is decided by
+  `docs/plans/phase-2-hint-evaluation.md`. That protocol uses whole-session runs,
+  a stratified listening sample and rules fixed in advance.
 - **Restoring a backup:** a backup taken before the removal does not bring the
   entry back, because the mirror restores the removal event.
 
