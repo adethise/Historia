@@ -3,10 +3,10 @@
     uv run python scripts/hint_evaluation.py draw --copy COPY --real REAL --session ID --author A
     uv run python scripts/hint_evaluation.py score --copy COPY --real REAL --session ID
 
-COPY is a copy of the Chronicle holding the two hinted comparison runs (run A: an
-explicit list, run B: the glossary). REAL is the Chronicle the reviewers work in:
-``draw`` writes its verification sample there (Historia must be closed), ``score``
-only reads it. Nothing else in REAL is changed.
+COPY is a copy of the Chronicle holding the hinted comparison runs (A: the
+shortest explicit list, B: the glossary, C…: longer explicit lists). REAL is the
+Chronicle the reviewers work in: ``draw`` writes its verification sample there
+(Historia must be closed), ``score`` only reads it. Nothing else in REAL is changed.
 """
 
 from __future__ import annotations
@@ -25,48 +25,58 @@ from historia.review.flags import (
     write_verification_sample,
 )
 from historia.review.glossary import Glossary
+from historia.review.matching import fold
 from historia.review.session import ReviewSession
 from historia.storage.chronicle import Chronicle
 
 
-def _runs(manifest: dict) -> tuple[dict, dict]:
+def _source(run: dict) -> dict:
+    return ((run.get("stt") or {}).get("guidance") or {}).get("source") or {}
+
+
+def _runs(manifest: dict) -> dict[str, dict]:
+    """Label the completed comparison runs: explicit lists by size (A = the shortest,
+    then C, D…), the glossary run B."""
     comp = [
         r
         for r in manifest.get("stt_runs", [])
         if r.get("purpose") == "comparison" and r.get("status") == "completed"
     ]
-
-    def source(r: dict) -> dict:
-        return ((r.get("stt") or {}).get("guidance") or {}).get("source") or {}
-
-    a = [r for r in comp if "explicit_list" in source(r)]
-    b = [r for r in comp if "glossary_revision" in source(r)]
-    if not a or not b:
-        raise SystemExit("The copy needs one explicit-list run and one glossary run.")
-    return a[-1], b[-1]
+    lists = sorted(
+        (r for r in comp if "explicit_list" in _source(r)),
+        key=lambda r: len(_source(r)["explicit_list"]),
+    )
+    glossary = [r for r in comp if "glossary_revision" in _source(r)]
+    if not lists or not glossary:
+        raise SystemExit("The copy needs an explicit-list run and a glossary run.")
+    out = {"A": lists[0], "B": glossary[-1]}
+    for label, run in zip("CDEFG", lists[1:], strict=False):
+        out[label] = run
+    return dict(sorted(out.items()))
 
 
 def _load(copy: Path, session: str):
     chronicle = Chronicle.open(copy)
     review = ReviewSession(chronicle.open_session_vault(session), SystemClock(), write=False)
     assert review.base is not None, "no review base"
-    run_a, run_b = _runs(review.vault.read_manifest())
-    names = sorted(
-        e.canonical for e in Glossary(chronicle, SystemClock()).entries.values() if not e.retired
-    )
+    runs = _runs(review.vault.read_manifest())
+    glossary = Glossary(chronicle, SystemClock())
+    # Scored names: the glossary, plus every name of an explicit hint list (some
+    # are not in the glossary yet); same spelling ignoring case and accents.
+    names = {fold(e.canonical): e.canonical for e in glossary.entries.values() if not e.retired}
+    for run in runs.values():
+        for n in _source(run).get("explicit_list", []):
+            names.setdefault(fold(n), n)
     base = review.base.lines
-    a = run_texts(review.vault.root, run_a["id"], base)
-    b = run_texts(review.vault.root, run_b["id"], base)
-    all_cases = cases(base, a, b, names)
+    texts = {label: run_texts(review.vault.root, run["id"], base) for label, run in runs.items()}
+    all_cases = cases(base, texts, sorted(names.values()))
     info = {
         "base_id": review.base.id,
-        "run_a": run_a["id"],
-        "run_b": run_b["id"],
-        "names": names,
-        "list_a": (run_a.get("stt") or {}).get("guidance", {}).get("source", {}),
+        "runs": {label: {"id": run["id"], "hints": _source(run)} for label, run in runs.items()},
+        "names": sorted(names.values()),
     }
     review.close()
-    return all_cases, info, (run_a, run_b)
+    return all_cases, info, runs
 
 
 def cmd_draw(args: argparse.Namespace) -> int:
@@ -102,7 +112,7 @@ def cmd_score(args: argparse.Namespace) -> int:
                 cant_tell=any(p.unclear is not None for p in parts),
             )
     result = score(all_cases, design, gold, design["names"])
-    result["gpu_seconds"] = {k: run.get("duration_s") for k, run in zip("AB", runs, strict=True)}
+    result["gpu_seconds"] = {label: run.get("duration_s") for label, run in runs.items()}
     out = Path(args.copy) / "evaluation" / "hint-evaluation-score.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")

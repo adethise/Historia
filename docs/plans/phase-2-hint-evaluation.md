@@ -1,6 +1,8 @@
 # Glossary hints: evaluation protocol (Phase 2 checkpoint)
 
 Status: fixed on 2026-11-23, **before** any result of the runs below was seen.
+Amended the same day, still before any result: a third run (C) with a longer
+list chosen by the user, and the names it brings into the score.
 Code: `src/historia/evaluation/hints.py` (rules and scores, tested in
 `tests/evaluation/test_hints.py`), `scripts/hint_evaluation.py` (draw and score).
 
@@ -43,17 +45,20 @@ For every line of the review base:
 | O | the original transcript line |
 | A | the whole-session run hinted with the four characters: Anastasiya, Séphyshana, Skorn, Vugim |
 | B | the whole-session run hinted with the full glossary |
-| NA | O, with only glossary names taken from A |
-| NB | O, with only glossary names taken from B |
+| C | the whole-session run hinted with 16 names chosen by the user: the four characters and recurring NPCs and places (Anastasiya, Séphyshana, Vugim, Skorn, Valespérance, Aube d'Or, Valérie, Tristian, Régongar, Octavia, Linzi, Amiri, Harrim, Jaethal, Jubilost, Nok-Nok) |
+| NA, NB, NC | O, with only the names taken from A, B or C |
 
-- **How runs are made.** A and B are whole-session comparison runs made exactly
-  like a transcription (`historia transcribe --hotwords …` and
-  `--glossary-hotwords`). Each run's words are assigned to lines by track and
+- **How runs are made.** A, B and C are whole-session comparison runs made
+  exactly like a transcription (`historia transcribe --hotwords …` for A and C,
+  `--glossary-hotwords` for B). Each run's words are assigned to lines by track and
   timestamp midpoint.
 - **Taking names (fixed rule).**
   - The words of O and of the hinted run are aligned. Inside each changed block, a
-    glossary name written by the hinted run replaces the one- or two-word span of
-    O that sounds most like it.
+    scored name written by the hinted run replaces the one- or two-word span of O
+    that sounds most like it.
+  - **Scored names** are the glossary's names plus every name of a hint list.
+    Octavia and Amiri are not in the glossary yet. Spellings are compared
+    ignoring case and accents, so "Régongar" is the glossary's "Regongar".
   - Two conditions apply: similarity ≥ 0.6, and the heard span is at least 0.6 ×
     the name's length. So "lui" can never become "Blingui".
   - Nothing else in the line changes.
@@ -65,13 +70,13 @@ and the stratum sizes are stored with the sample.
 
 | Stratum | Definition | Drawn |
 |---|---|---|
-| risky | the methods disagree on names, and NA or NB replaced ordinary lowercase French words with a name ("ce corne", "ces filles-là") | 40 |
+| risky | the methods disagree on names, and NA, NB or NC replaced ordinary lowercase French words with a name ("ce corne", "ces filles-là") | 40 |
 | other | the methods disagree on names, otherwise | 70 |
 | control | every method writes the same names (usually none) | 50 |
 
 - The lines are shuffled together and shown in the Review tab under **Show →
   Verification sample** (◇).
-- The reviewer sees the current text only. They never see what A, B, NA or NB
+- The reviewer sees the current text only. They never see what any hinted method
   wrote, because those runs exist only in the evaluation copy.
 - The reviewer listens, fixes the text, then presses **R** (✓). If they can't
   tell, they press **U**.
@@ -89,19 +94,23 @@ For each method, against the checked lines:
 - **Ordinary words.** The word error rate on control lines.
 - **Fake credits.** Lines containing stock subtitle phrases, counted over the whole
   session. This needs no listening.
-- **GPU time.** For runs A and B.
+- **GPU time.** For each hinted run.
 
 ## Decision rule (fixed)
 
-1. **A becomes the transcription setting** (the characters' names as hints) if,
-   against O:
+1. **A short list becomes the transcription setting** if A or C passes all three
+   tests against O:
    - its control-line word error rate is no more than 1 point higher;
    - it adds no fake credit lines;
    - it gets more names right.
-2. **Otherwise, names taken from a hinted run become review suggestions** if NA or
-   NB writes wrong names in at most 2 % of the names it writes (session estimate).
+
+   If both pass, more names right (session estimate) wins; on a tie, A, the
+   shorter list.
+2. **Otherwise, names taken from a hinted run become review suggestions** if NA,
+   NB or NC writes wrong names in at most 2 % of the names it writes (session
+   estimate).
    - Each suggested change is ticked line by line, never accepted in bulk.
-   - Between NA and NB: more names right wins; on a tie, fewer wrong names.
+   - Among those: more names right wins; on a tie, fewer wrong names.
 3. **Otherwise nothing changes.** The glossary and the name cards stay as they are.
 
 Whatever wins is then confirmed on the next real session, which the glossary has

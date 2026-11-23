@@ -6,8 +6,9 @@ be tuned to the data: the name-taking rule, the strata and the scores.
 
 Methods compared, per review-base line:
 - ``O``: the original transcript line;
-- ``A`` / ``B``: what a hinted comparison run heard in the same span (direct use);
-- ``NA`` / ``NB``: ``O`` with only glossary names taken from ``A`` / ``B``.
+- ``A``, ``B``, ``C``…: what each hinted comparison run heard in the same span
+  (direct use);
+- ``NA``, ``NB``, ``NC``…: ``O`` with only the names taken from that run.
 """
 
 from __future__ import annotations
@@ -24,13 +25,12 @@ from historia.evaluation.metrics import stock_hallucination, wer
 from historia.review.matching import fold, similarity, tokens
 from historia.review.suggestions import ordinary_phrase
 
-PROTOCOL = "hint-evaluation@1"
+PROTOCOL = "hint-evaluation@2"
 # Name-taking rule (fixed in advance): the heard words must sound like the name and
 # must not be much shorter than it, so "lui" never becomes "Blingui".
 SIMILARITY = 0.6
 MIN_LENGTH_RATIO = 0.6
 STRATA_SIZES = {"risky": 40, "other": 70, "control": 50}
-METHODS = ("O", "A", "B", "NA", "NB")
 
 
 def run_texts(vault_root: Path, run_id: str, base_lines: list[dict[str, Any]]) -> dict[str, str]:
@@ -134,20 +134,28 @@ class LineCase:
     risky_swaps: list[Swap] = field(default_factory=list)
 
 
+def methods(run_labels: list[str]) -> list[str]:
+    """``["A", "B"]`` -> ``["O", "A", "B", "NA", "NB"]``."""
+    return ["O", *run_labels, *(f"N{x}" for x in run_labels)]
+
+
 def cases(
-    base_lines: list[dict[str, Any]], a: dict[str, str], b: dict[str, str], names: list[str]
+    base_lines: list[dict[str, Any]], runs: dict[str, dict[str, str]], names: list[str]
 ) -> list[LineCase]:
-    """Every base line with its five versions and its stratum."""
+    """Every base line with its versions (see ``methods``) and its stratum."""
     out = []
     for line in base_lines:
         o = line.get("text", "")
         if not o.strip():
             continue
-        na, sa = take_names(o, a.get(line["id"], ""), names)
-        nb, sb = take_names(o, b.get(line["id"], ""), names)
-        texts = {"O": o, "A": a.get(line["id"], ""), "B": b.get(line["id"], ""), "NA": na, "NB": nb}
+        texts = {"O": o}
+        bad: list[Swap] = []
+        for label, heard in runs.items():
+            texts[label] = heard.get(line["id"], "")
+        for label in runs:
+            texts[f"N{label}"], swaps = take_names(o, texts[label], names)
+            bad += [s for s in swaps if risky(s)]
         found = {frozenset(names_in(t, names).items()) for t in texts.values()}
-        bad = [s for s in sa + sb if risky(s)]
         if len(found) == 1:
             stratum = "control"
         elif bad:
@@ -205,7 +213,8 @@ def score(
             "verified": len(ok),
             "cant_tell": sum(1 for i in ids if i in gold and gold[i].cant_tell),
         }
-    for m in METHODS:
+    labels = list(all_cases[0].texts) if all_cases else []
+    for m in labels:
         per: dict[str, Any] = {}
         est_right = est_wrong = 0.0
         for stratum, ids in design["strata"].items():
@@ -241,7 +250,6 @@ def score(
 
 
 __all__ = [
-    "METHODS",
     "MIN_LENGTH_RATIO",
     "PROTOCOL",
     "SIMILARITY",
@@ -251,6 +259,7 @@ __all__ = [
     "Swap",
     "cases",
     "draw",
+    "methods",
     "names_in",
     "risky",
     "run_texts",

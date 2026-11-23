@@ -10,6 +10,7 @@ from historia.evaluation.hints import (
     LineCase,
     cases,
     draw,
+    methods,
     names_in,
     risky,
     score,
@@ -63,7 +64,8 @@ def test_strata_and_a_reproducible_sample():
     ]
     a = {"l1": "Skorn est là", "l2": "sauver ce corne vite", "l3": "on y va", "l4": "rien"}
     b = {"l1": "Skorn est là", "l2": "sauver Skorn vite", "l3": "on y va", "l4": "rien"}
-    all_cases = cases(base, a, b, NAMES)
+    all_cases = cases(base, {"A": a, "B": b}, NAMES)
+    assert list(all_cases[0].texts) == methods(["A", "B"]) == ["O", "A", "B", "NA", "NB"]
     assert [c.stratum for c in all_cases] == ["other", "risky", "control", "control"]
     first, again = draw(all_cases, seed=5), draw(all_cases, seed=5)
     assert first == again
