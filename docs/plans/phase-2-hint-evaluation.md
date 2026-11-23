@@ -132,3 +132,78 @@ For each method, against the checked lines:
 
 Whatever wins is then confirmed on the next real session, which the glossary has
 not seen, before it becomes a default.
+
+## Observations after the runs (2026-11-23, before any listening score)
+
+The hinted runs lost far more speech than expected: aligned against the original,
+13 % of words deleted (A), 25 % (B) and 38 % (C). The loss did not grow with the
+hint length (C's 50 tokens lost more than B's 120). It was debugged on the
+assumption of a bug, before any score was computed. Scripts and outputs stay
+outside the repository; no transcript text is quoted here.
+
+**Historia drops nothing.**
+- The window rule was replayed from the raw responses of all five runs. The
+  replay matches `segments.jsonl` exactly.
+- Every discarded segment was decoded again by the next window. There are no gaps
+  between windows.
+- Language detection, settings and the hint text are as recorded. The hint
+  reaches the decoder intact.
+
+**faster-whisper skips nothing silently, and no length limit cuts the output.**
+- No chunk met the no-speech skip.
+- Prompt plus output stayed well under the token limit (at most 348 of 448).
+
+**Where the speech goes.**
+- With voice detection, each decoding chunk is about 30 s of speech glued
+  together. One chunk can span several minutes of the track.
+- With a hint, many chunks come back without the paired timestamps that split a
+  chunk into segments. Whole session: O 40 of 685 chunks, A 80 of 676, B 364 of
+  722, C 294 of 666.
+- Such a chunk holds one short thing: a phrase, a stock credit, or a
+  continuation of the hint list itself. The decoder then moves on by the whole
+  chunk, the same rule as OpenAI's reference implementation. The rest of the
+  chunk's speech is never decoded.
+- The original words in those chunks have a median confidence of 0.99: clear
+  speech, not silence.
+- The printed list is one form of this failure, the most frequent in C (176
+  chunks in 124 mostly separate episodes). Credits dominate in B.
+
+**Reproduced outside Historia.**
+- One window replayed directly through faster-whisper gives C's saved tokens
+  exactly, twice.
+- The same audio and chunks give 305 words with no hint, 304 with A, 119 with B
+  and 57 with C.
+- A 123 s excerpt (one 30 s glued chunk) is enough to reproduce it.
+- Without voice detection, the same excerpt keeps its words with the hint. Gluing
+  is part of the amplification.
+
+**Controlled variants** (5 windows, C's window boundaries, each run twice; words
+kept relative to no hint):
+
+| Hint | Words | Chunks without timestamps |
+|---|---|---|
+| none | 100 % | 2 / 26 |
+| A (4 names) | 95 % | 2 / 26 |
+| B (glossary) | 73 % | 12 / 27 |
+| C (16 names) | 67 % | 13 / 26 |
+| C shuffled (3 orders) | 63–71 % | 9–13 / 26 |
+| C joined with commas | 91 % | 4 / 26 |
+| C mixed with ordinary French words | 75 % | 12 / 27 |
+| C without the four characters | 50 % | 17 / 26 |
+| B restricted to C's names | 68 % | 12 / 26 |
+| C written as a sentence (extra) | 68 % | 12 / 26 |
+
+- **Order:** reordering the same 16 names moves the result as much as switching
+  between B and C. The whole-session order (C worse than B) is therefore not a
+  property of list length or composition, but of which chunks happen to flip.
+- **Mixing in ordinary words or writing a sentence does not help.** Commas helped
+  on these 5 windows. That is a new question, not something the protocol tests.
+- **Reproducibility:** hinted decodes that fall back to sampling (temperature > 0)
+  are not exactly reproducible. 6 of 55 hinted window decodes differed on rerun;
+  none without a hint did.
+
+**Consequences for this protocol.**
+- The runs are valid measurements of hinted transcription; none is discarded.
+- The decision rule is unchanged. Direct hinting already fails it (fake credits).
+- "Taking names" (NA, NB, NC) can only take names from the speech a hinted run
+  still transcribed. The listening sample measures that as planned.
