@@ -8,7 +8,9 @@ Methods compared, per review-base line:
 - ``O``: the original transcript line;
 - ``A``, ``B``, ``C``…: what each hinted comparison run heard in the same span
   (direct use);
-- ``NA``, ``NB``, ``NC``…: ``O`` with only the names taken from that run.
+- ``NA``, ``NB``, ``NC``…: ``O`` with only the names taken from that run;
+- ``P``: a control run with the same settings and no hint (rerun noise), with no
+  names taken from it.
 """
 
 from __future__ import annotations
@@ -134,9 +136,12 @@ class LineCase:
     risky_swaps: list[Swap] = field(default_factory=list)
 
 
+CONTROLS = ("P",)  # runs without a hint: nothing is taken from them
+
+
 def methods(run_labels: list[str]) -> list[str]:
-    """``["A", "B"]`` -> ``["O", "A", "B", "NA", "NB"]``."""
-    return ["O", *run_labels, *(f"N{x}" for x in run_labels)]
+    """``["A", "B", "P"]`` -> ``["O", "A", "B", "P", "NA", "NB"]``."""
+    return ["O", *run_labels, *(f"N{x}" for x in run_labels if x not in CONTROLS)]
 
 
 def cases(
@@ -153,6 +158,8 @@ def cases(
         for label, heard in runs.items():
             texts[label] = heard.get(line["id"], "")
         for label in runs:
+            if label in CONTROLS:
+                continue
             texts[f"N{label}"], swaps = take_names(o, texts[label], names)
             bad += [s for s in swaps if risky(s)]
         found = {frozenset(names_in(t, names).items()) for t in texts.values()}
@@ -250,6 +257,7 @@ def score(
 
 
 __all__ = [
+    "CONTROLS",
     "MIN_LENGTH_RATIO",
     "PROTOCOL",
     "SIMILARITY",

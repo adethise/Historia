@@ -47,6 +47,7 @@ For every line of the review base:
 | B | the whole-session run hinted with the full glossary |
 | C | the whole-session run hinted with 16 names chosen by the user: the four characters and recurring NPCs and places (Anastasiya, Séphyshana, Vugim, Skorn, Valespérance, Aube d'Or, Valérie, Tristian, Régongar, Octavia, Linzi, Amiri, Harrim, Jaethal, Jubilost, Nok-Nok) |
 | NA, NB, NC | O, with only the names taken from A, B or C |
+| P | control: a whole-session run with the same settings and **no hint** (no names are taken from it) |
 
 - **How runs are made.** A, B and C are whole-session comparison runs made
   exactly like a transcription (`historia transcribe --hotwords …` for A and C,
@@ -58,7 +59,15 @@ For every line of the review base:
     run detected the language automatically (Historia's default). In the
     French-forced runs, 11 % (A) and 21 % (B) of lines came out empty. Those runs
     were excluded and redone with automatic detection. Their scores were never
-    computed. Each run's words are assigned to lines by track and
+    computed.
+  - **The redone runs still lose speech.** Words of the original absent from
+    the hinted run: A 5 %, B 10 %, C 15 %. That is not a score, but it showed
+    that the protocol lacked a control. Run P (no hint, same settings) separates
+    the effect of the hint from that of transcribing again. It was added before
+    any score was computed.
+  - **How P is read.** O against P measures rerun noise. A, B or C against P
+    measures the hint alone. The decision rule still compares against O, because
+    O is the transcript reviewers actually get. The report shows both. Each run's words are assigned to lines by track and
   timestamp midpoint.
 - **Taking names (fixed rule).**
   - The words of O and of the hinted run are aligned. Inside each changed block, a

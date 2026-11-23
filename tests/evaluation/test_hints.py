@@ -66,6 +66,8 @@ def test_strata_and_a_reproducible_sample():
     b = {"l1": "Skorn est là", "l2": "sauver Skorn vite", "l3": "on y va", "l4": "rien"}
     all_cases = cases(base, {"A": a, "B": b}, NAMES)
     assert list(all_cases[0].texts) == methods(["A", "B"]) == ["O", "A", "B", "NA", "NB"]
+    with_control = cases(base, {"A": a, "B": b, "P": a}, NAMES)
+    assert list(with_control[0].texts) == ["O", "A", "B", "P", "NA", "NB"]  # nothing from P
     assert [c.stratum for c in all_cases] == ["other", "risky", "control", "control"]
     first, again = draw(all_cases, seed=5), draw(all_cases, seed=5)
     assert first == again

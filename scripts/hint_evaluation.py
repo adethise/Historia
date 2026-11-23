@@ -43,7 +43,8 @@ def _settings(detail: dict) -> dict:
 
 def _runs(vault_root: Path, manifest: dict) -> dict[str, dict]:
     """Label the completed comparison runs: explicit lists by size (A = the shortest,
-    then C, D…), the glossary run B. Each run's settings come from its run.json.
+    then C, D…), the glossary run B, the unhinted control run P. Each run's
+    settings come from its run.json.
 
     A run counts only if its settings equal the transcript run's except for the hint
     (protocol); others are listed and skipped."""
@@ -65,9 +66,12 @@ def _runs(vault_root: Path, manifest: dict) -> dict[str, dict]:
         key=lambda r: len(_source(r)["explicit_list"]),
     )
     glossary = [r for r in comp if "glossary_revision" in _source(r)]
+    plain = [r for r in comp if not ((r.get("stt") or {}).get("guidance"))]
     if not lists or not glossary:
         raise SystemExit("The copy needs an explicit-list run and a glossary run.")
     out = {"A": lists[0], "B": glossary[-1]}
+    if plain:
+        out["P"] = plain[-1]  # control: same settings, no hint
     for label, run in zip("CDEFG", lists[1:], strict=False):
         out[label] = run
     return dict(sorted(out.items()))
