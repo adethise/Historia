@@ -50,7 +50,15 @@ For every line of the review base:
 
 - **How runs are made.** A, B and C are whole-session comparison runs made
   exactly like a transcription (`historia transcribe --hotwords …` for A and C,
-  `--glossary-hotwords` for B). Each run's words are assigned to lines by track and
+  `--glossary-hotwords` for B).
+  - **Only the hint may differ.** A run counts only if its settings equal the
+    transcript run's, except for the hint. Model, beam, voice detection, windows
+    and language detection must all match.
+  - **The first attempt broke this rule.** It forced French while the transcript
+    run detected the language automatically (Historia's default). In the
+    French-forced runs, 11 % (A) and 21 % (B) of lines came out empty. Those runs
+    were excluded and redone with automatic detection. Their scores were never
+    computed. Each run's words are assigned to lines by track and
   timestamp midpoint.
 - **Taking names (fixed rule).**
   - The words of O and of the hinted run are aligned. Inside each changed block, a

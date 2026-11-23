@@ -34,14 +34,32 @@ def _source(run: dict) -> dict:
     return ((run.get("stt") or {}).get("guidance") or {}).get("source") or {}
 
 
-def _runs(manifest: dict) -> dict[str, dict]:
+def _settings(detail: dict) -> dict:
+    """A run's settings without its hint, to check that only the hint differs."""
+    stt = dict(detail.get("stt") or {})
+    stt.pop("guidance", None)
+    return {"stt": stt, "settings": detail.get("settings")}
+
+
+def _runs(vault_root: Path, manifest: dict) -> dict[str, dict]:
     """Label the completed comparison runs: explicit lists by size (A = the shortest,
-    then C, D…), the glossary run B."""
-    comp = [
-        r
-        for r in manifest.get("stt_runs", [])
-        if r.get("purpose") == "comparison" and r.get("status") == "completed"
-    ]
+    then C, D…), the glossary run B. Each run's settings come from its run.json.
+
+    A run counts only if its settings equal the transcript run's except for the hint
+    (protocol); others are listed and skipped."""
+
+    def detail(run_id: str) -> dict:
+        return json.loads((vault_root / "stt" / run_id / "run.json").read_text("utf-8"))
+
+    reference = _settings(detail(manifest["current_stt_run"]))
+    comp = []
+    for r in manifest.get("stt_runs", []):
+        if r.get("purpose") == "comparison" and r.get("status") == "completed":
+            d = detail(r["id"])
+            if _settings(d) != reference:
+                print(f"skipped run {r['id']}: settings differ from the transcript run's")
+                continue
+            comp.append(r | {"stt": d.get("stt")})
     lists = sorted(
         (r for r in comp if "explicit_list" in _source(r)),
         key=lambda r: len(_source(r)["explicit_list"]),
@@ -59,7 +77,7 @@ def _load(copy: Path, session: str):
     chronicle = Chronicle.open(copy)
     review = ReviewSession(chronicle.open_session_vault(session), SystemClock(), write=False)
     assert review.base is not None, "no review base"
-    runs = _runs(review.vault.read_manifest())
+    runs = _runs(review.vault.root, review.vault.read_manifest())
     glossary = Glossary(chronicle, SystemClock())
     # Scored names: the glossary, plus every name of an explicit hint list (some
     # are not in the glossary yet); same spelling ignoring case and accents.
