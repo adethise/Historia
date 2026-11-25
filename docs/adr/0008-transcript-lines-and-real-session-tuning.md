@@ -1,6 +1,6 @@
 # 0008 — Transcript lines split at pauses; tuning from the first real session
 
-- Status: Accepted
+- Status: Accepted; the line-splitting rule is replaced by 0012
 - Date: 2026-11-22
 - Amends: 0005 (transcript assembly; speed now measured on a real session)
 

@@ -8,7 +8,8 @@ from PySide6.QtWidgets import QMainWindow, QStackedWidget, QTabWidget
 from historia.gui.chronicle_page import ChroniclePage
 from historia.gui.discord_model import DiscordModel
 from historia.gui.record_page import RecordPage
-from historia.gui.services import AppServices, ui_confirm
+from historia.gui.review_page import ReviewPage
+from historia.gui.services import AppServices, ui_confirm, ui_notify
 from historia.gui.sessions_page import SessionsPage
 from historia.gui.wizard import SetupWizard
 from historia.storage.chronicle import Chronicle
@@ -29,8 +30,10 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.record_page = RecordPage(self.services, self.discord)
         self.sessions_page = SessionsPage(self.services)
+        self.review_page = ReviewPage(self.services)
         self.tabs.addTab(self.record_page, "Record")
         self.tabs.addTab(self.sessions_page, "Sessions")
+        self.tabs.addTab(self.review_page, "Review")
         self.stack.addWidget(self.chronicle_page)
         self.stack.addWidget(self.tabs)
         self.setCentralWidget(self.stack)
@@ -38,9 +41,26 @@ class MainWindow(QMainWindow):
         self.chronicle_page.opened.connect(self.open_chronicle)
         self.record_page.setup_requested.connect(self.run_setup)
         self.record_page.session_finished.connect(self.sessions_page.refresh)
-        self.tabs.currentChanged.connect(lambda _: self.sessions_page.refresh())
+        self.tabs.currentChanged.connect(self._tab_changed)
+        self.sessions_page.review_requested.connect(self.review_session)
+        self.sessions_page.manage_requested.connect(self._release_review)
+        self.sessions_page.managed.connect(self.review_page.refresh_sessions)
         self._build_menu()
         self.statusBar().showMessage("Choose a Chronicle to begin.")
+
+    def _tab_changed(self, _index: int) -> None:
+        self.sessions_page.refresh()
+        if self.tabs.currentWidget() is self.review_page:
+            self.review_page.refresh_sessions()
+
+    def _release_review(self, session_id: str) -> None:
+        review = self.review_page.review
+        if review is not None and review.vault.id == session_id:
+            self.review_page.close_review()
+
+    def review_session(self, session_id: str) -> None:
+        self.tabs.setCurrentWidget(self.review_page)
+        self.review_page.open_session(session_id)
 
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
@@ -68,6 +88,8 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(self.tabs)
         self.record_page.set_chronicle(chronicle)
         self.sessions_page.set_chronicle(chronicle)
+        self._open_glossary(chronicle)  # first: the review's name cards need it
+        self.review_page.set_chronicle(chronicle)
         pending = self.sessions_page.needs_recovery()
         if pending and ui_confirm(
             self.services,
@@ -78,9 +100,28 @@ class MainWindow(QMainWindow):
         ):
             self.sessions_page.recover()
 
+    def _open_glossary(self, chronicle: Chronicle) -> None:
+        """Reconcile the Chronicle's glossary with the per-user copy (ADR 0010)."""
+        from historia.review.glossary import GlossaryError, open_glossary
+
+        try:
+            glossary, report = open_glossary(
+                chronicle, self.services.clock, self.services.glossary_mirror_root
+            )
+        except (GlossaryError, OSError) as e:
+            self.review_page.set_glossary(None)
+            self.statusBar().showMessage(f"Glossary unavailable: {e}")
+            return
+        self.review_page.set_glossary(glossary)
+        message = report.message()
+        if message:
+            self.statusBar().showMessage(message)
+            ui_notify(self.services, self, "Glossary", message)
+
     def switch_chronicle(self) -> None:
         if self.record_page.active:
             return
+        self.review_page.close_review()
         self.chronicle_page.refresh_recent()
         self.stack.setCurrentWidget(self.chronicle_page)
 
@@ -135,6 +176,7 @@ class MainWindow(QMainWindow):
         event.accept()
 
     def _finish_close(self) -> None:
+        self.review_page.close_review()
         self.sessions_page.stop_transcription()
         self.discord.close()
         if not self._closing:

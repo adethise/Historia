@@ -249,7 +249,11 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
             say("No sessions waiting for transcription.")
             return 0
     try:
-        stt = FasterWhisperStt(model=args.model, device=args.device, language=args.language)
+        stt = FasterWhisperStt(
+            model=args.model,
+            device=args.device,
+            language=args.language,
+        )
     except SttDeviceError as e:
         say(f"ERROR: {e}")
         return 3
@@ -438,6 +442,111 @@ def _recording_loop(runner: SessionRunner, session: RecordingSession) -> None:
 # -- entry point ------------------------------------------------------------------------
 
 
+def cmd_review(args: argparse.Namespace) -> int:
+    """Corrected-transcript status, export, and per-line history (Phase 2, ADR 0009)."""
+    from historia.review.base import BaseError
+    from historia.review.effective import export_effective
+    from historia.review.session import ReviewError, ReviewSession, describe_event
+
+    try:
+        chronicle = Chronicle.open(Path(args.chronicle))
+        vault = chronicle.open_session_vault(args.session)
+        review = ReviewSession(vault, SystemClock(), write=False)
+    except (ChronicleError, FileNotFoundError, BaseError, ReviewError) as e:
+        raise SystemExit(str(e)) from e
+    try:
+        lines = review.lines()
+        if args.action == "status":
+            say(f"Review base: {review.base.id if review.base else 'not started'}")
+            say(f"STT run: {review.stt_run_id}")
+            say(f"Revision: {review.revision}")
+            say(
+                f"Lines: {len(lines)} ({sum(x.corrected for x in lines)} corrected, "
+                f"{sum(x.reviewed for x in lines)} reviewed, "
+                f"{sum(x.excluded is not None for x in lines)} excluded, "
+                f"{sum(x.unclear is not None for x in lines)} unclear)"
+            )
+            report = review.journal_report
+            if report.torn_tail or report.bad_lines:
+                say(f"Journal: unreadable lines {report.bad_lines} torn tail {report.torn_tail}")
+            for c in review.conflicts:
+                say(f"CONFLICT (seq {c.seq}, event {c.event_id}): {c.reason}")
+            return 1 if review.conflicts else 0
+        if args.action == "export":
+            out = export_effective(review, SystemClock(), chronicle.name)
+            say(f"Wrote {out / 'effective.jsonl'} (revision {review.revision})")
+            say(f"Wrote {out / 'effective.md'}")
+            return 0
+        if not args.line:
+            raise SystemExit("history needs --line LINE_ID")
+        names = [(p["id"], p.get("display_name", p["id"])) for p in review.participants()]
+        for h in review.history(args.line):
+            e = h.event
+            undone = f"  (reverted by {h.reverted_by[:8]})" if h.reverted_by else ""
+            why = f" — {e['reason']}" if e.get("reason") else ""
+            what = describe_event(e, names)
+            say(f"#{e['seq']} {e['utc'][:19]} {e['author']}: {what}{why}{undone}")
+        return 0
+    finally:
+        review.close()
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    """Measure STT quality against reviewed text (design study N5)."""
+    from historia.evaluation.harness import baseline_report, record, run_experiment, summary_lines
+    from historia.review.base import BaseError
+    from historia.review.glossary import Glossary
+    from historia.review.session import ReviewError, ReviewSession
+
+    try:
+        chronicle = Chronicle.open(Path(args.chronicle))
+        review = ReviewSession(
+            chronicle.open_session_vault(args.session), SystemClock(), write=False
+        )
+    except (ChronicleError, FileNotFoundError, BaseError, ReviewError) as e:
+        raise SystemExit(str(e)) from e
+    glossary = Glossary(chronicle, SystemClock())
+    try:
+        if args.action == "baseline":
+            result = baseline_report(review, glossary)
+            result["name"] = "baseline"
+        else:
+            from historia.transcription.whisper import FasterWhisperStt, SttDeviceError
+
+            hotwords = " ".join(glossary.hotword_terms()) if args.glossary_hotwords else None
+            prompt = ", ".join(glossary.hotword_terms()) if args.glossary_prompt else None
+            source = {"glossary_revision": glossary.revision} if hotwords or prompt else None
+            try:
+                stt = FasterWhisperStt(
+                    model=args.model,
+                    device=args.device,
+                    language=args.language,
+                    hotwords=hotwords,
+                    initial_prompt=prompt,
+                    prompt_source=source,
+                )
+            except SttDeviceError as e:
+                say(f"ERROR: {e}")
+                return 3
+            result = run_experiment(
+                review,
+                glossary,
+                stt,
+                args.name,
+                SystemClock(),
+                context_s=args.context_s,
+                limit=args.limit,
+                progress=lambda i, n: say(f"progress: {100 * i / max(1, n):.1f}%"),
+            )
+        path = record(chronicle.root, result)
+    finally:
+        review.close()
+    for line in summary_lines(result):
+        say(line)
+    say(f"Recorded in {path}")
+    return 0 if result.get("status", "ok") != "failed" else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="historia", description="Consent-driven TTRPG recorder")
     p.add_argument("-v", "--verbose", action="store_true", help="log to stderr")
@@ -483,6 +592,31 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--session", required=True)
     ex.add_argument("--run", help="STT run id (default: the session's current run)")
     ex.set_defaults(func=cmd_export)
+
+    rv = sub.add_parser("review", help="corrected transcript: status, export, line history")
+    rv.add_argument("action", choices=["status", "export", "history"])
+    rv.add_argument("--chronicle", required=True)
+    rv.add_argument("--session", required=True)
+    rv.add_argument("--line", help="line id (history)")
+    rv.set_defaults(func=cmd_review)
+
+    ev = sub.add_parser("eval", help="measure transcription quality against reviewed text")
+    ev.add_argument("action", choices=["baseline", "stt"])
+    ev.add_argument("--chronicle", required=True)
+    ev.add_argument("--session", required=True)
+    ev.add_argument("--name", default="experiment", help="label for this experiment (stt)")
+    ev.add_argument("--model", default="auto")
+    ev.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
+    ev.add_argument("--language", help="e.g. fr (default: detect)")
+    ev.add_argument(
+        "--glossary-hotwords", action="store_true", help="pass glossary names as hotwords"
+    )
+    ev.add_argument(
+        "--glossary-prompt", action="store_true", help="pass glossary names as initial_prompt"
+    )
+    ev.add_argument("--context-s", type=float, default=20.0, help="audio around each line (max 30)")
+    ev.add_argument("--limit", type=int, help="score only the first N reference lines")
+    ev.set_defaults(func=cmd_eval)
 
     v = sub.add_parser("verify", help="evidence report for a session (gate test)")
     v.add_argument("--chronicle", required=True)

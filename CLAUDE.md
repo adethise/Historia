@@ -23,25 +23,30 @@ whole roadmap at once.
 - `docs/plans/` — one implementation plan per phase (created by the agent that
   starts the phase).
 
-## Project state (2026-11-22)
+## Project state (2026-11-25)
 
 Phase 1 is complete and merged into `main` (plan: `docs/plans/phase-1.md`). The
 user closed its checkpoint on the strength of the first real session instead of
 the scripted two-person gate test. The evidence for each exit gate is in the
-plan's "Checkpoint outcome". Phase 2 has not started.
+plan's "Checkpoint outcome". Phase 2 is complete and merged into `main`
+(see "Phase 2 status"). Phase 3 has not started.
 
 - Stack: uv + Python 3.12 (ADR 0002); Node sidecar for Discord voice receive with
   DAVE (`sidecar/`, ADR 0003); Ogg Opus pass-through, 30 s chunks, shared timeline
   (ADR 0004); local faster-whisper STT (ADR 0005), GPU-only by default with
   NVIDIA's cuBLAS/cuDNN as the `cuda` extra and no silent CPU fallback (ADR 0007);
-  transcript lines split at pauses (ADR 0008); PySide6 window, Chronicles,
+  transcript lines follow sentences (ADR 0012, replacing ADR 0008's pause
+  split); PySide6 window, Chronicles,
   Credential Manager token (ADR 0006).
 - Code: `core/` (records, consent, state machine), `storage/` (Chronicles, vault,
   atomic files, session lock), `capture/` (port, timeline, Ogg muxer, sidecar
   supervisor, `DiscordService`), `recording/` (session engine, runner thread,
-  recovery), `transcription/` (runs, Whisper adapter, export), `gui/`, `cli.py`,
-  `verify.py`, `logs.py`. `uv run historia` opens the window; subcommands are the
-  CLI.
+  recovery), `transcription/` (runs, Whisper adapter, export), `review/` (Phase 2:
+  review base, correction journal and fold, effective export, glossary, matching,
+  suggestions and name clusters, flags and audit sample, export/deletion),
+  `playback/` (span decoding, sounddevice output), `evaluation/` (STT metrics and
+  harness), `gui/` (incl. the Review tab), `cli.py`, `verify.py`, `logs.py`.
+  `uv run historia` opens the window; subcommands are the CLI.
 - Tests: `uv run pytest` (fast), `-m slow` (real Whisper tiny), `-m live` (real
   Discord with the test bots in the git-ignored `.env`; check them with
   `uv run python scripts/check_discord_setup.py`), `npm test --prefix sidecar`.
@@ -55,29 +60,43 @@ plan's "Checkpoint outcome". Phase 2 has not started.
   - Exclusion of a present person, a pending late joiner, withdrawal, and bot
     disconnect are tested automatically but not yet with real clients
     (`docs/gate-test.md` covers them).
-  - Names are often misheard; the glossary is Phase 2 scope.
+  - Names are often misheard *confidently*; Phase 2 handles them with name cards,
+    the glossary, and reviewed bulk correction.
 
-## Starting Phase 2
+## Phase 2 status (complete, 2026-11-25)
 
-1. Write `docs/plans/phase-2.md`: the implementation plan for Phase 2 in
-   `docs/roadmap.md`, ordered as small verifiable increments, each naming the
-   evidence-loss or misattribution failure mode it guards against and its test.
-   Present the plan to the user before implementing.
-2. Record any durable choice (review shell, playback, overlay format, index) in
-   an ADR.
+- Design study: `docs/plans/phase-2-design.md`. Plan (approved) and
+  per-increment status: `docs/plans/phase-2.md`. Decisions: ADRs 0009 (review
+  overlay), 0010 (glossary and suggestions), 0011 (playback), 0013 (no hints).
+- Increments 1–13 are implemented and tested. After the user's first look at the
+  real session, the review was refocused (plan: "Revision after the first real
+  review"): transcript lines follow sentences (ADR 0012), and the review is a
+  pass on proper nouns, led by "Check names" (unknown words from wordfreq,
+  two-word mishearings, ADR 0010 amendment). Proofreading every line is not the
+  goal.
+- The human checkpoint is done (2026-11-25): evidence and open items are in
+  `docs/plans/phase-2.md`, "Checkpoint outcome". Transcription is never hinted with
+  names (ADR 0013): hinted runs lose 13–38 % of words. Do not re-add hints without a
+  new protocol. Names heard as ordinary words are the main name error
+  left.
+- The real Chronicle has a corrected export at revision 888 (export again after
+  further corrections). Still open: 3 name cards.
+- The corrected (effective) transcript is the reference for Phase 3+.
+- Glossary knowledge survives restoring an earlier backup (per-user mirror,
+  union reconcile on open).
+- The evaluation (method, scores, rejected alternatives) is in
+  `docs/plans/phase-2-hint-evaluation.md`.
 
-## Current phase: Phase 2 — review and correction
+## Current phase: none (Phase 2 closed, Phase 3 not started)
 
-Goal and scope are in `docs/roadmap.md`. In short: a reviewer can hear the source
+Phase 3 (relevance and IC/OOC classification) is next; start it only when the user
+asks, with its own plan in `docs/plans/`. What Phase 2 delivered: a reviewer can hear the source
 behind any transcript line and correct text, speaker, time bounds, and names in
 an append-only overlay that never rewrites raw audio or raw STT output. Name
 corrections grow the campaign glossary.
 
-The phase ends at its human checkpoint: reviewers correct the real Phase 1
-sessions.
-
-Everything built in Phase 1 stays binding: the consent rules, the evidence vault,
-and recording that never depends on STT, an LLM, the GUI, or network access
+Everything built in Phases 1 and 2 stays binding: the consent rules, the evidence
+vault, the append-only review overlay, and recording that never depends on STT, an LLM, the GUI, or network access
 beyond Discord voice reception.
 
 ## Hard product rules
@@ -121,7 +140,7 @@ within a recording. Never rely on display names as keys. Version schemas and ski
 definitions. Record provider, model, parameters, prompt/schema version, input IDs,
 start/end time, status, and cost/usage when available for each derived run.
 
-## Later phases (do not implement during Phase 2)
+## Later phases (do not implement before the phase is started)
 
 See `docs/roadmap.md` for scope:
 

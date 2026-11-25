@@ -31,6 +31,8 @@ class Settings:
     stt_device: str = "auto"  # "auto" requires an NVIDIA GPU; "cpu" is an explicit opt-in
     #: Where "New Chronicle" creates folders; empty means Documents\Historia Chronicles.
     chronicles_root: str = ""
+    #: Author recorded on review corrections (Phase 2). A name, not an account.
+    reviewer_name: str = ""
 
     def remember_chronicle(self, path: Path) -> None:
         p = str(path)

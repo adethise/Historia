@@ -19,8 +19,16 @@ def dumps(obj: Any) -> str:
 
 
 def append_jsonl(path: Path, obj: dict[str, Any]) -> None:
+    """Append one record. A torn last line (crash mid-append) is first terminated,
+    so the new record never merges into it; the torn line stays, reported as bad."""
     line = (dumps(obj) + "\n").encode("utf-8")
-    with path.open("ab") as f:
+    with path.open("a+b") as f:
+        f.seek(0, os.SEEK_END)
+        if f.tell() > 0:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                line = b"\n" + line
+            f.seek(0, os.SEEK_END)
         f.write(line)
         f.flush()
         os.fsync(f.fileno())

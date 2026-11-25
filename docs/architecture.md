@@ -33,10 +33,11 @@ flowchart LR
     History --> UI
 
     classDef deferred stroke-dasharray: 5 5,opacity:0.7;
-    class Review,Skills,History deferred;
+    class Skills,History deferred;
 ```
 
-The dashed components are later phases. The evidence vault is useful even if every
+The dashed components are later phases. The review layer is Phase 2 (ADRs
+0009–0011). The evidence vault is useful even if every
 downstream service is unavailable.
 
 ## Capture-to-transcript sequence
@@ -170,6 +171,10 @@ evidence (ADR 0006). There is no global `data/` directory.
 ```text
 <Chronicle folder>/
 ├── chronicle.json                   # id, name, created, schema_version
+├── glossary/glossary.jsonl          # campaign glossary events (ADR 0010), mirrored in
+│                                    # %APPDATA%\Historia\glossaries\<chronicle id>\
+├── evaluation/runs.jsonl            # STT quality experiments, failures included
+├── deletions.jsonl                  # what was deleted (counts, never content)
 └── sessions/
     └── <session_uuid>/
         ├── manifest.json            # snapshot, atomically replaced
@@ -185,12 +190,19 @@ evidence (ADR 0006). There is no global `data/` directory.
         │   └── <run_uuid>/
         │       ├── run.json
         │       └── raw/<chunk_uuid>.json
-        ├── transcript/              # projection of one STT run; rebuildable
+        ├── transcript/              # projections; rebuildable
         │   ├── segments.jsonl       # schema v1: speaker, offsets, UTC, chunk spans
-        │   ├── transcript.md
-        │   └── export.json
-        ├── corrections/
-        │   └── corrections.jsonl
+        │   ├── transcript.md        # the current STT run as heard, never edited
+        │   ├── export.json
+        │   ├── effective.md         # corrected transcript (Phase 2); rebuildable
+        │   ├── effective.jsonl      # corrected lines, linked to audio, raw text, corrections
+        │   └── effective.json       # review base, revision, journal hash
+        ├── corrections/             # Phase 2 review (ADR 0009)
+        │   ├── base.json            # frozen review base: run, line rule, checksum
+        │   ├── lines-<base>.jsonl   # the line projection frozen at the first correction
+        │   ├── corrections.jsonl    # append-only correction events (the source of truth)
+        │   ├── audit-sample.json    # seeded random sample, written once
+        │   └── .lock                # one reviewing window per session
         └── derived/
             └── <skill_name>/<skill_run_uuid>/...
 ```
@@ -222,6 +234,24 @@ Derived resamples for STT are disposable and reproducible.
 SQLite can later index these records and support transactions, but the evidence
 files and self-describing manifests should remain portable and inspectable. Treat
 the database as an index/projection until recovery and migration behavior is proven.
+
+## Review overlay (Phase 2)
+
+- `review.session.ReviewSession` is the only writer of `corrections/`. It
+  validates every event against the state in effect before appending it.
+- Effective transcript = fold(frozen base lines, events). Any revision can be
+  rebuilt.
+- Speaker corrections change the attributed participant, never the source
+  track.
+- The glossary (`review.glossary`) is Chronicle-wide and merged by union with
+  its per-user mirror on every open.
+- Suggestions (`review.suggestions`) are computed, never stored as content.
+  Accepting one writes a normal correction whose `origin` names its generator.
+- Playback (`playback/`) decodes spans straight from the chunks behind an
+  `AudioOutput` port (sounddevice). It is never on the recording path.
+- Export and deletion (`review.manage`) always plan first and re-check the plan
+  before running. Deleting one participant's data is the one sanctioned rewrite
+  of raw output (design study §9).
 
 ## Data lineage and correction model
 
@@ -307,8 +337,10 @@ src/historia/
 ├── recording/           # session orchestrator: consent gates, tracks, finalization
 ├── storage/             # Chronicles, evidence vault, atomic file operations
 ├── transcription/       # STT ports/adapters and transcript assembly
+├── review/              # Phase 2: review base, corrections, glossary, suggestions, flags, export/delete
+├── playback/            # Phase 2: span decoding and audio output port
 ├── skills/              # later: portable definitions and staged runner
-└── evaluation/          # later: blinded evaluation harness
+└── evaluation/          # Phase 2: STT metrics and harness; later: blinded skill evaluation
 ```
 
 The seed includes boundaries but intentionally no speculative implementation.

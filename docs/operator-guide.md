@@ -187,9 +187,127 @@ On the **Sessions** tab, select a session and press **Transcribe selected** (or
   `uv run historia export --chronicle "<folder>" --session <id>`. Use this after
   an update that improves the transcript layout.
 
-Fantasy names will often be misspelled; Phase 2 adds the correction tools.
+Fantasy names will often be misspelled: correct them in the **Review** tab
+(next section).
 
-## 8. Where things are
+## 8. Reviewing and correcting a transcript
+
+The **Review** tab (or **Review selected** on the Sessions tab) shows a
+transcribed session one sentence per line. Corrections never change the
+recordings or the original transcription: they are stored separately, with who
+made them, when and why, and every change can be undone.
+
+**What a review is for.** Fixing **proper nouns**: names of characters, places,
+creatures, items. Later analysis can read past a few wrong words in a sentence,
+but it cannot guess a name it never heard. You do **not** need to read or mark
+every line.
+
+**1. Check names (start here).** The **Check names (N)** button lists words the
+speech-to-text did not know (no French or English dictionary has them), grouped
+when they sound alike: *Vugim, Wugim, Vouguim, guim…* on one card. For each card:
+- double-click a row (or Space) to hear it;
+- type or pick the right spelling;
+- untick the rows that are something else;
+- **Apply this spelling**: the glossary learns the name and its misheard forms,
+  and every ticked row is corrected. If the spelling heard was already right,
+  this just confirms the name;
+- **Not a name**: ordinary words, correctly heard. Remembered in every session;
+- **Fix line…**: opens the selected row's line in the editor, for a fix that is
+  not a name swap (*les Nasashi* → *Valérie elle est naze à chier*). It is an
+  ordinary text correction; the cards update after you save;
+- **Skip**: decide later (not remembered: the card comes back).
+
+A name heard as two words is fixed as a whole: for *on va voir vous guip*,
+typing *Vugim* replaces *vous guip*. The row shows exactly which words it will
+replace. Only spellings close to the name start ticked; ordinary words that
+merely look alike never do.
+
+**Odd words.** Words heard only once, in lowercase, that sound like no glossary
+name are nearly always ordinary words misheard (*attirément*, *couleuration*).
+They are not counted in **Check names (N)** and get no card of their own: the
+last entry, **Odd words, heard once**, lists them all with their sentence. Scan
+the list, untick any that is really a name (then use **Fix line…** on it), and
+press **Mark ticked as not names**. The transcript is not changed; the words are
+remembered as not names in every session.
+
+**2. Read where it matters.** Lines that still contain an unchecked name are
+marked ◆ and listed by **Show → Names to check**. In the right panel the
+unchecked word is highlighted in orange; click any word to hear it. The **?**
+button at the end of the filter row lists what every mark means (◆ name to
+check, ✎ corrected, ⊘ excluded, …); it closes on the next click.
+
+**Hearing a line.** Select a line and press **Space**: you hear that speaker's
+own microphone for the line, with 0.3 s before and after.
+**Shift+Space** plays everyone at once, which helps to tell who was speaking.
+
+**Correcting a line.** Fix names and words that change the meaning; small slips
+can stay. Once a line is corrected, the panel also shows what speech-to-text
+heard.
+
+| Key or button | Does |
+|---|---|
+| Enter, type, **Ctrl+Enter** | Correct the text (Esc cancels) |
+| **Set speaker** | Attribute the line to another participant (the audio stays on the microphone it was heard on) |
+| ◀ start / start ▶ / ◀ end / end ▶, **Save time** | Move the line's start or end by 100 ms; Play checks the new span before you save |
+| Click a word, **Split before selected word** | Split a line that holds two utterances |
+| **R** | Optional: mark a line you checked word by word, and go to the next one |
+| **U** | Mark it unclear (inaudible or ambiguous); this is a valid final answer |
+| **Exclude ▾** | Hide a line: bleed (heard on someone else's mic), a voice that is not a participant, noise |
+| **Ctrl+Z**, or **Revert selected change** in the history | Undo, as a new revision |
+
+Pick a **Reason** (optional) before saving: it is recorded with the correction.
+The first time you save, Historia asks for your name (the **Reviewer** field).
+
+When you correct a name by hand (*Bielda* → *Bielna*, *tetsuwirm* →
+*tatzlwyrm*), a strip offers **Add to glossary**, keeping the misheard spelling
+as a known variant. **Add and find others** lists every other place it was heard,
+each with a checkbox and Play. **Suggestions…** lists the known misheard names
+found in this session. Applying changes only the ticked words, as one batch that
+can be undone in one go.
+
+**The glossary** (**Glossary…**) holds the campaign's names and their misheard
+forms. It belongs to the Chronicle and is also copied to your user profile
+(`%APPDATA%\Historia\glossaries\`). Restoring an older backup of a session or
+of the whole Chronicle therefore does not lose names you taught it: Historia
+restores them when the Chronicle opens and tells you so. Rename, retire, mark a
+form as an ordinary word (★), export, or import (merge) it there. Names you
+taught it are found in later sessions straight away.
+- **Retire** keeps a name in the list, inactive (no suggestions, no hints), and
+  **Retire / restore** brings it back.
+- **Remove…** is for a name added by mistake. It asks first, then the name and
+  its misheard forms are gone for good: not listed, not restorable, and not
+  brought back by restoring a backup. Its spellings may come back as names to
+  check. Corrections it already made in transcripts stay; undo them from the
+  line's history if needed.
+
+**Other filters** (**Show**):
+- **Bleed**: the same words on two microphones at once.
+- **Audit sample**: **Create audit sample** picks 100 random lines spread over
+  speakers and the session. Reviewing them carefully (R) gives an honest measure
+  of transcription quality, and reference text for `historia eval`.
+- **Corrected**, **Unclear**, **Excluded**.
+
+**Names are never given to Whisper as hints.** Tests on a real session showed that
+hints make it lose speech (`docs/plans/phase-2-hint-evaluation.md`). Names are fixed
+here, in review.
+
+**Exporting.** **Export corrected transcript** writes `effective.md` and
+`effective.jsonl` next to the original `transcript.md`, which is never changed.
+The corrected transcript is what later analysis reads.
+
+**Export and delete files** (Sessions tab → **Manage…**).
+- **Export** chosen parts to a .zip.
+- **Delete** derived files (they can be rebuilt), an extra transcription run,
+  one participant's data (for example, at their request after the session), or
+  the whole session.
+- Every action first shows a **preview** of every file and what will happen to
+  it. Deleting recordings or review work asks you to type the session title.
+- Deletions are logged in `deletions.jsonl` (counts only, no text).
+- Deleting one participant removes their audio and their words everywhere in
+  that session and keeps everyone else's untouched. If it is interrupted,
+  **Resume unfinished deletion** finishes it.
+
+## 9. Where things are
 
 ```
 <Chronicle folder>\
@@ -199,17 +317,24 @@ Fantasy names will often be misspelled; Phase 2 adds the correction tools.
     audit.jsonl          every state change, consent decision, and fault, in order
     audio\<person>\<track>\000001.ogg …   30-second Ogg Opus chunks (play in VLC)
     stt\<run>\           raw transcription output per attempt
-    transcript\transcript.md      readable transcript
+    transcript\transcript.md      readable transcript (as transcribed, never edited)
     transcript\segments.jsonl     machine-readable segments with exact audio sources
+    transcript\effective.md       corrected transcript (Review → Export)
+    transcript\effective.jsonl    corrected lines, each linked to its audio and original
+    corrections\                  review: frozen lines, corrections.jsonl, audit sample
+  glossary\glossary.jsonl        the campaign glossary (names and misheard forms)
+  evaluation\runs.jsonl          quality measurements (historia eval), failures included
+  deletions.jsonl                what was deleted, when, by whom (no content)
 ```
 
 - Application settings: `%APPDATA%\Historia\settings.json`.
+- Glossary copy: `%APPDATA%\Historia\glossaries\<Chronicle id>\glossary.jsonl`.
 - Logs: `%LOCALAPPDATA%\Historia\logs\`. Logs never contain the bot token or
   transcript text.
 
 **Never** share a Chronicle folder publicly or commit it to a code repository.
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Problem | Fix |
 |---|---|
@@ -220,8 +345,11 @@ Fantasy names will often be misspelled; Phase 2 adds the correction tools.
 | "run: npm ci --prefix …sidecar" | Rerun `scripts\install.ps1`. |
 | "No usable NVIDIA GPU" or "The NVIDIA GPU could not run transcription" | Rerun `scripts\install.ps1` (installs NVIDIA's CUDA libraries) and update the NVIDIA driver. Without an NVIDIA GPU, choose Device: CPU (very slow) with a small model. |
 | Transcription is slow on the GPU | Try `large-v3-turbo`. Check that nothing else is using the GPU heavily (games, other AI tools). |
+| "Playback unavailable" in Review | Check that Windows has an output device (speakers or headset). Review and corrections work without sound. |
+| Review says "Read-only" | The session is open in another Historia window. Close it there. |
+| "corrections could not be applied" in Review | The correction journal was edited or damaged; `uv run historia review status …` lists them. Nothing was guessed. |
 
-## 10. Command line (optional)
+## 11. Command line (optional)
 
 Everything also works without the window:
 
@@ -234,4 +362,19 @@ uv run historia recover --chronicle "D:\Campaigns\Thousands"
 uv run historia transcribe --chronicle "D:\Campaigns\Thousands" --model large-v3
 uv run historia export --chronicle "D:\Campaigns\Thousands" --session <id>
 uv run historia verify --chronicle "D:\Campaigns\Thousands"
+uv run historia review status --chronicle "D:\Campaigns\Thousands" --session <id>
+uv run historia review export --chronicle "D:\Campaigns\Thousands" --session <id>
+uv run historia review history --chronicle "D:\Campaigns\Thousands" --session <id> --line <line id>
+uv run historia eval baseline --chronicle "D:\Campaigns\Thousands" --session <id>
+uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --name plain
+uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --name hotwords --glossary-hotwords
 ```
+
+`historia eval` measures transcription quality against the lines reviewers
+corrected or marked reviewed (and the audit sample). `baseline` scores the
+original run. `stt` decodes each of those lines again under a candidate setting.
+It re-decodes short clips, which is not how a real transcription works, so use it for
+comparisons only and never to choose hints (ADR 0013). Compare two `stt` runs made the
+same way, for example `plain` against `hotwords`: look at name precision and recall and at **damage** (how many lines a
+reviewer confirmed would change). Every result, failed runs included, is kept in
+`evaluation\runs.jsonl` inside the Chronicle.

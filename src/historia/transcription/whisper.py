@@ -87,7 +87,18 @@ class FasterWhisperStt:
         language: str | None = None,
         beam_size: int = 5,
         vad_filter: bool = True,
+        hotwords: str | None = None,
+        initial_prompt: str | None = None,
+        prompt_source: dict[str, Any] | None = None,
     ):
+        """``hotwords`` / ``initial_prompt``: opt-in glossary guidance (ADR 0010).
+
+        faster-whisper re-sends ``hotwords`` with every 30 s chunk but truncates them
+        to 223 tokens; with ``condition_on_previous_text=False`` (our setting)
+        ``initial_prompt`` only reaches the *first* 30 s of each ``transcribe`` call.
+        Both facts are recorded in ``describe()`` so a run never claims more effect
+        than it had. ``prompt_source`` records where the text came from (glossary
+        revision)."""
         if device not in ("auto", "cuda", "cpu"):
             raise ValueError(f"unknown device {device!r}")
         self.warning: str | None = None
@@ -109,6 +120,11 @@ class FasterWhisperStt:
         self.language = language
         self.beam_size = beam_size
         self.vad_filter = vad_filter
+        self.hotwords = hotwords.strip() if hotwords and hotwords.strip() else None
+        self.initial_prompt = (
+            initial_prompt.strip() if initial_prompt and initial_prompt.strip() else None
+        )
+        self.prompt_source = prompt_source
         self._model: Any = None
 
     # -- model --------------------------------------------------------------------------
@@ -165,12 +181,43 @@ class FasterWhisperStt:
             "vad_filter": self.vad_filter,
             "word_timestamps": True,
             "condition_on_previous_text": False,
+            "guidance": self._guidance(),
             "versions": {
                 "faster-whisper": faster_whisper.__version__,
                 "ctranslate2": ctranslate2.__version__,
             },
             "warning": self.warning,
         }
+
+    def _token_count(self, text: str) -> int | None:
+        tokenizer = getattr(self._model, "hf_tokenizer", None)
+        if tokenizer is None:
+            return None
+        return len(tokenizer.encode(" " + text, add_special_tokens=False).ids)
+
+    def _guidance(self) -> dict[str, Any] | None:
+        """What glossary guidance this run really used, and its known limits."""
+        if not self.hotwords and not self.initial_prompt:
+            return None
+        out: dict[str, Any] = {"source": self.prompt_source}
+        if self.hotwords:
+            limit = (getattr(self._model, "max_length", 448) // 2) - 1
+            count = self._token_count(self.hotwords)
+            out["hotwords"] = {
+                "text": self.hotwords,
+                "tokens": count,
+                "token_limit": limit,
+                "truncated": None if count is None else count > limit,
+                "scope": "every 30 s decoding chunk",
+            }
+        if self.initial_prompt:
+            out["initial_prompt"] = {
+                "text": self.initial_prompt,
+                "tokens": self._token_count(self.initial_prompt),
+                "scope": "first 30 s of each transcribe() call only "
+                "(condition_on_previous_text is off)",
+            }
+        return out
 
     # -- transcription ----------------------------------------------------------------------
 
@@ -197,6 +244,8 @@ class FasterWhisperStt:
             vad_filter=self.vad_filter,
             word_timestamps=True,
             condition_on_previous_text=False,
+            hotwords=self.hotwords,
+            initial_prompt=self.initial_prompt,
         )
         segments = []
         for s in segments_iter:  # decoded lazily: report as each segment completes
