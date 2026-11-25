@@ -400,5 +400,9 @@ name error left.
 **Not done:**
 - `large-v3-turbo` was not measured: it needs a 1.6 GB download that was not approved.
 - The decision was not confirmed on a second session, because nothing changed.
-- The hinted runs are in a temporary copy outside the repository. The reported scores
-  can be recomputed only while that copy exists.
+
+**Kept outside the repository:** the hinted runs, in
+`Documents/Historia Evaluation/phase-2-hint-runs` on the user's PC (its README has the
+command; recomputing from there gave byte-identical scores). It holds the session's
+transcript but no audio. Historia's deletion workflow does not know this folder: if a
+participant's data is deleted, it must be deleted there by hand.

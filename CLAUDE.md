@@ -85,7 +85,8 @@ plan's "Checkpoint outcome". Phase 2 is complete and merged into `main`
 - Glossary knowledge survives restoring an earlier backup (per-user mirror,
   union reconcile on open).
 - The evaluation (method, scores, rejected alternatives) is in
-  `docs/plans/phase-2-hint-evaluation.md`.
+  `docs/plans/phase-2-hint-evaluation.md`. Its runs are kept in `Documents\Historia
+  Evaluation` (transcripts, no audio), which the deletion workflow does not cover.
 
 ## Current phase: none (Phase 2 closed, Phase 3 not started)
 
