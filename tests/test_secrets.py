@@ -26,6 +26,33 @@ def test_pattern_ignores_ordinary_dotted_text() -> None:
     assert find_secrets("historia.core.models v0.1.2 example.com 2026-11-20T10:00:00Z") == []
 
 
+def test_api_keys_are_found_and_redacted() -> None:
+    key = "sk-" + "ant-" + "api03-" + "x1Y_" * 8
+    assert find_secrets(f"key={key}.") == [key]
+    assert redact(f"key={key} end") == f"key={REDACTED} end"
+    assert find_secrets("the sk-ant- prefix, sk-ant-short") == []
+
+
+def test_secrets_are_stored_under_separate_names(monkeypatch) -> None:
+    from historia import secrets_store as s
+
+    box: dict[tuple[str, str], str] = {}
+    monkeypatch.setattr(s.keyring, "get_password", lambda a, b: box.get((a, b)))
+    monkeypatch.setattr(s.keyring, "set_password", lambda a, b, v: box.update({(a, b): v}))
+    monkeypatch.setattr(s.keyring, "delete_password", lambda a, b: box.pop((a, b)))
+    monkeypatch.delenv(s.ENV_VAR, raising=False)
+    monkeypatch.delenv(s.API_KEY_ENV_VAR, raising=False)
+    s.set_token("bot")
+    s.set_api_key(" key ")
+    assert (s.get_token(), s.get_api_key()) == ("bot", "key")
+    s.clear_api_key()
+    assert (s.get_token(), s.get_api_key()) == ("bot", None)
+    monkeypatch.setenv(s.API_KEY_ENV_VAR, "from-env")
+    assert s.get_api_key() == "from-env"
+    with pytest.raises(ValueError):
+        s.set_api_key("  ")
+
+
 def test_redact_removes_token() -> None:
     redacted = redact(f"connecting with {FAKE_TOKEN}")
     assert FAKE_TOKEN not in redacted

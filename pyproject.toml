@@ -8,6 +8,7 @@ version = "0.0.0"
 description = "Consent-driven TTRPG session capture and campaign history"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "anthropic>=2,<3",
     "av>=19.0.2",
     "faster-whisper>=1.2.1",
     "keyring>=25.7.0",
@@ -28,6 +29,7 @@ cuda = [
 
 [dependency-groups]
 dev = [
+    "httpx2>=2",
     "hypothesis>=6.170.17",
     "pytest>=8.3",
     "pytest-qt>=4.5.0",
@@ -39,10 +41,11 @@ packages = ["src/historia"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["-ra", "--strict-markers", "-m", "not live and not slow"]
+addopts = ["-ra", "--strict-markers", "-m", "not live and not slow and not llm"]
 markers = [
     "live: needs real Discord bot tokens and a test server (opt-in: -m live)",
     "slow: loads a real STT model",
+    "llm: calls a real model provider; needs an API key and costs money (opt-in: -m llm)",
 ]
 
 [tool.ruff]

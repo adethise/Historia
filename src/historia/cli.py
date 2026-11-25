@@ -23,7 +23,14 @@ from historia.logs import setup_logging
 from historia.recording.recovery import recover_all, sessions_needing_recovery
 from historia.recording.runner import SessionRunner
 from historia.recording.session import RecordingSession, SessionError, SessionStatus
-from historia.secrets_store import clear_token, get_token, set_token
+from historia.secrets_store import (
+    clear_api_key,
+    clear_token,
+    get_api_key,
+    get_token,
+    set_api_key,
+    set_token,
+)
 from historia.storage.chronicle import Chronicle, ChronicleError
 
 #: Development/testing override: a JSON list used instead of ``node sidecar/src/main.mjs``.
@@ -72,6 +79,19 @@ def cmd_token(args: argparse.Namespace) -> int:
         say("Token removed.")
     else:
         say("A token is stored." if get_token() else "No token stored.")
+    return 0
+
+
+def cmd_apikey(args: argparse.Namespace) -> int:
+    """The model provider's key (Phase 3, ADR 0015). Typed hidden, never an argument."""
+    if args.action == "set":
+        set_api_key(getpass.getpass("Paste the Anthropic API key (input hidden): "))
+        say("API key saved to Windows Credential Manager.")
+    elif args.action == "clear":
+        clear_api_key()
+        say("API key removed.")
+    else:
+        say("An API key is stored." if get_api_key() else "No API key stored.")
     return 0
 
 
@@ -555,6 +575,10 @@ def build_parser() -> argparse.ArgumentParser:
     t = sub.add_parser("token", help="store or clear the Discord bot token")
     t.add_argument("action", choices=["set", "clear", "status"])
     t.set_defaults(func=cmd_token)
+
+    k = sub.add_parser("apikey", help="store or clear the Anthropic API key")
+    k.add_argument("action", choices=["set", "clear", "status"])
+    k.set_defaults(func=cmd_apikey)
 
     c = sub.add_parser("chronicle", help="create a Chronicle (a campaign's library)")
     c.add_argument("path")
