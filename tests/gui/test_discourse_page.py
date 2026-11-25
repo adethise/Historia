@@ -94,6 +94,11 @@ def test_opens_on_what_deserves_a_look_with_its_exchange_around_it(qtbot, servic
     assert line_id(page, "blague") in page._items  # same exchange, shown for context
     assert line_id(page, "porte") not in page._items
     assert "1 of 6 lines deserve a look" in page.count_label.text()
+    page.select_line(flagged)
+    assert page.exchange_label.text() == "Exchange: Ils parlent."
+    assert page.text_label.text() == "peut-être demain"
+    assert page.why_label.text() == "⚑ the model is unsure"
+    assert "ou bien une question" in page.because_label.text()
     page.filter_combo.setCurrentText("All")
     assert len(page._items) == 6
     for name, expected in (("Events", 2), ("Jokes and sarcasm", 1), ("Corrected", 0)):
@@ -124,7 +129,7 @@ def test_correct_accept_undo_and_restart(qtbot, services, world) -> None:
     press(qtbot, page, Qt.Key.Key_A)  # accepts the exchange, moves to the next
     assert "✓" in page._items[door].text(4)
     assert "✎" in page._items[strike].text(4)  # a correction is not overwritten
-    assert line_id(page, "blague") in page.selected_lines()
+    assert page.selected_lines() == [line_id(page, "peut-être")]  # the next one flagged
     disk = on_disk(vault).labels()
     assert disk[door].origin == "accepted" and disk[strike].origin == "corrected"
 

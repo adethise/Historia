@@ -307,7 +307,57 @@ The corrected transcript is what later analysis reads.
   that session and keeps everyone else's untouched. If it is interrupted,
   **Resume unfinished deletion** finishes it.
 
-## 9. Where things are
+## 9. Classifying the discourse (optional, cloud)
+
+The **Discourse** tab labels every line with what kind of speech it is: voice (in
+character, out of character, narration), what it does, tone (joke, sarcasm), and its
+status in the fiction (narrated, declared, hypothetical, abandoned, claimed…). Labels
+describe; they never decide what is canon, and nothing is ever hidden because of them.
+
+**Ask everyone first.** Classification sends the *transcript text* to Anthropic, a cloud
+service. Agreeing to be recorded is not agreeing to this. It never sends audio, Discord
+names or IDs; names spoken in the session are part of the text. Lines of anyone who has
+not agreed are withheld. Text already sent cannot be recalled: withdrawing an agreement
+affects later runs only, and Anthropic's own retention rules apply to what it received.
+
+**Once:** **Models → Set Anthropic API key…** The key comes from the Anthropic Console
+(billed separately from a Claude subscription) and is stored in Windows Credential
+Manager.
+
+**Classifying a session**
+1. Review the names first (section 8): the model reads the corrected transcript.
+2. **Discourse → Classify…** Tick who agreed. Say who is game master and who plays whom
+   (asked once, remembered for the campaign).
+3. Choose the model. **Save and estimate** shows how many lines would be sent and a rough
+   cost; nothing has been sent yet. **Try three excerpts first** runs a cheap pilot you can
+   preview under **Labels from**; its labels never count.
+4. **Start classification.** It runs in the background. A run stops by itself at a cost
+   of $20.
+
+If some parts fail, the labels in effect do not change; **Retry missing parts** asks
+again only for those. **Stop** keeps finished parts. A complete run takes effect by
+itself. Choosing another run under **Labels from** is recorded and can be undone.
+
+**Looking at the labels.** You do not need to read everything, and nothing needs your
+approval before later steps: labels nobody looked at are marked as the model's.
+- The tab opens on **Needs a look**, the riskiest first: events read from misheard or
+  uncertain text, then contradictions, then doubts. Flagged lines are bold (⚑) inside
+  their exchange.
+- The italic description of an exchange is the model's, for orientation. It is not
+  evidence. Play the line (Space) when in doubt.
+- **A** accepts the exchange and goes to the next. To correct, select one or more
+  lines and change a list on the right: it is saved at once. **Ctrl+Z** undoes the last
+  change, whatever it was.
+- Your labels survive new classifications. If a line's text is corrected later, its
+  label is marked ≠ until someone looks again.
+- **Check sample** picks 24 lines to judge once per classification; the counter shows
+  how many "events" were wrong.
+
+**Export labels** writes `transcript\labels.jsonl`, with every line. Deleting one person's
+data also deletes every classification run of that session, because the model's answers
+mix speakers; labels set by people for the others stay.
+
+## 10. Where things are
 
 ```
 <Chronicle folder>\
@@ -321,7 +371,11 @@ The corrected transcript is what later analysis reads.
     transcript\segments.jsonl     machine-readable segments with exact audio sources
     transcript\effective.md       corrected transcript (Review → Export)
     transcript\effective.jsonl    corrected lines, each linked to its audio and original
-    corrections\                  review: frozen lines, corrections.jsonl, audit sample
+    transcript\labels.jsonl       discourse labels in effect (Discourse → Export labels)
+    corrections\                  review: frozen lines, corrections.jsonl, audit sample,
+                                  labels.jsonl (labels set or accepted by people)
+    derived\classify-discourse\<run>\   what was sent to the model and its raw answers
+  table\roles.jsonl              who is game master, who plays whom
   glossary\glossary.jsonl        the campaign glossary (names and misheard forms)
   evaluation\runs.jsonl          quality measurements (historia eval), failures included
   deletions.jsonl                what was deleted, when, by whom (no content)
@@ -334,7 +388,7 @@ The corrected transcript is what later analysis reads.
 
 **Never** share a Chronicle folder publicly or commit it to a code repository.
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 | Problem | Fix |
 |---|---|
@@ -349,7 +403,7 @@ The corrected transcript is what later analysis reads.
 | Review says "Read-only" | The session is open in another Historia window. Close it there. |
 | "corrections could not be applied" in Review | The correction journal was edited or damaged; `uv run historia review status …` lists them. Nothing was guessed. |
 
-## 11. Command line (optional)
+## 12. Command line (optional)
 
 Everything also works without the window:
 
@@ -368,7 +422,14 @@ uv run historia review history --chronicle "D:\Campaigns\Thousands" --session <i
 uv run historia eval baseline --chronicle "D:\Campaigns\Thousands" --session <id>
 uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --name plain
 uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --name hotwords --glossary-hotwords
+uv run historia apikey set
+uv run historia classify --chronicle "D:\Campaigns\Thousands" --session <id> --by "Your name" --estimate
+uv run historia eval-discourse --model claude-opus-5-5
 ```
+
+`historia classify` runs the classification of section 9 (agreements are recorded in the
+Discourse tab first). `historia eval-discourse` scores a model on invented conversations:
+it sends no session data, and costs a little.
 
 `historia eval` measures transcription quality against the lines reviewers
 corrected or marked reviewed (and the audit sample). `baseline` scores the

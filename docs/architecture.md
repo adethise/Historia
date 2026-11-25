@@ -171,6 +171,7 @@ evidence (ADR 0006). There is no global `data/` directory.
 ```text
 <Chronicle folder>/
 ├── chronicle.json                   # id, name, created, schema_version
+├── table/roles.jsonl                # who is GM, who plays whom: append-only snapshots
 ├── glossary/glossary.jsonl          # campaign glossary events (ADR 0010), mirrored in
 │                                    # %APPDATA%\Historia\glossaries\<chronicle id>\
 ├── evaluation/runs.jsonl            # STT quality experiments, failures included
@@ -196,15 +197,21 @@ evidence (ADR 0006). There is no global `data/` directory.
         │   ├── export.json
         │   ├── effective.md         # corrected transcript (Phase 2); rebuildable
         │   ├── effective.jsonl      # corrected lines, linked to audio, raw text, corrections
-        │   └── effective.json       # review base, revision, journal hash
+        │   ├── effective.json       # review base, revision, journal hash
+        │   └── labels.jsonl, labels.json  # labels in effect, every line; rebuildable
         ├── corrections/             # Phase 2 review (ADR 0009)
         │   ├── base.json            # frozen review base: run, line rule, checksum
         │   ├── lines-<base>.jsonl   # the line projection frozen at the first correction
         │   ├── corrections.jsonl    # append-only correction events (the source of truth)
+        │   ├── labels.jsonl         # append-only label events by people (ADR 0015)
         │   ├── audit-sample.json    # seeded random sample, written once
         │   └── .lock                # one reviewing window per session
         └── derived/
-            └── <skill_name>/<skill_run_uuid>/...
+            └── classify-discourse/<run_uuid>/   # Phase 3 (ADR 0015)
+                ├── run.json         # provenance, status, usage and cost
+                ├── system.txt       # the exact system prompt
+                └── windows/w001/    # input.json, attempt-N.json (raw), attempt-N.check.json,
+                                     # result.json (validated labels)
 ```
 
 Write a new chunk to a temporary sibling, flush it, atomically rename it, then add
@@ -252,6 +259,19 @@ the database as an index/projection until recovery and migration behavior is pro
 - Export and deletion (`review.manage`) always plan first and re-check the plan
   before running. Deleting one participant's data is the one sanctioned rewrite
   of raw output (design study §9).
+
+## Discourse classification (Phase 3)
+
+- `skills.provider` is the only way to a language model; `anthropic_provider` is its
+  first adapter. Nothing else imports a provider SDK.
+- `skills.classify` holds one concrete skill: `windows` (partition), `prompt`,
+  `validate`, `run` (engine), `labels` (overlay and projection), `attention`.
+  The shared skill contract is extracted in Phase 4 from two skills.
+- Only `skills.classify.run` writes under `derived/`; only `LabelReview` writes
+  `corrections/labels.jsonl`, under the review lock.
+- Text is sent only for people with a `model_text_consent` record in `audit.jsonl`.
+- Effective label = a person's value, else the newest completed run's. Failed,
+  incomplete and pilot runs do not take effect by themselves.
 
 ## Data lineage and correction model
 
@@ -339,8 +359,8 @@ src/historia/
 ├── transcription/       # STT ports/adapters and transcript assembly
 ├── review/              # Phase 2: review base, corrections, glossary, suggestions, flags, export/delete
 ├── playback/            # Phase 2: span decoding and audio output port
-├── skills/              # later: portable definitions and staged runner
-└── evaluation/          # Phase 2: STT metrics and harness; later: blinded skill evaluation
+├── skills/              # Phase 3: provider port, text consent, table roster, classify/
+└── evaluation/          # STT metrics and harness; discourse fixtures; later: blinded evaluation
 ```
 
 The seed includes boundaries but intentionally no speculative implementation.

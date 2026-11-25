@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -62,6 +63,7 @@ EDITED = ("fiction", "mode", "act", "sincerity", "confidence")
 MIXED = "(several)"
 LINE_ROLE = Qt.ItemDataRole.UserRole
 EXCHANGE_ROLE = Qt.ItemDataRole.UserRole + 1
+ABOUT_ROLE = Qt.ItemDataRole.UserRole + 2
 PROGRESS_RE = re.compile(r"progress: ([\d.]+)% \| (.*)")
 EVENT_COLOR, JOKE_COLOR, RISK_COLOR = "#188038", "#8e24aa", "#c05800"
 
@@ -180,16 +182,18 @@ class DiscoursePage(QWidget):
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tree.setUniformRowHeights(True)
         header = self.tree.header()
+        header.setStretchLastSection(False)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         for col in (0, 1, 4):
             header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
-        header.resizeSection(3, 240)
+        header.resizeSection(3, 220)
         self.tree.itemSelectionChanged.connect(self._selection_changed)
         self.tree.installEventFilter(self)
         splitter.addWidget(self.tree)
         splitter.addWidget(self._build_detail())
-        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(0, 5)
         splitter.setStretchFactor(1, 2)
+        splitter.setSizes([860, 340])
         root.addWidget(splitter, 1)
         self.status = QLabel("")
         self.status.setWordWrap(True)
@@ -202,6 +206,14 @@ class DiscoursePage(QWidget):
     def _build_detail(self) -> QWidget:
         panel = QWidget()
         v = QVBoxLayout(panel)
+        self.exchange_label = QLabel("")
+        self.exchange_label.setWordWrap(True)
+        self.exchange_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.exchange_label.setStyleSheet("font-style: italic;")
+        self.exchange_label.setToolTip(
+            "The model's description, for orientation only. It is not evidence."
+        )
+        v.addWidget(self.exchange_label)
         self.header_label = QLabel("")
         self.header_label.setWordWrap(True)
         v.addWidget(self.header_label)
@@ -264,7 +276,7 @@ class DiscoursePage(QWidget):
         self.model_label.setWordWrap(True)
         v.addWidget(self.model_label)
 
-        row = QHBoxLayout()
+        grid = QGridLayout()
         self.play_button = QPushButton("Play (Space)")
         self.play_button.clicked.connect(lambda: self.play())
         self.accept_button = QPushButton("Accept exchange (A)")
@@ -273,14 +285,11 @@ class DiscoursePage(QWidget):
         self.accept_lines_button.clicked.connect(self.accept_selected)
         self.undo_button = QPushButton("Undo (Ctrl+Z)")
         self.undo_button.clicked.connect(self.undo)
-        for b in (
-            self.play_button,
-            self.accept_button,
-            self.accept_lines_button,
-            self.undo_button,
-        ):
-            row.addWidget(b)
-        v.addLayout(row)
+        grid.addWidget(self.accept_button, 0, 0)
+        grid.addWidget(self.accept_lines_button, 0, 1)
+        grid.addWidget(self.play_button, 1, 0)
+        grid.addWidget(self.undo_button, 1, 1)
+        v.addLayout(grid)
         v.addWidget(QLabel("History of this line's labels"))
         self.history = QListWidget()
         self.history.setMaximumHeight(120)
@@ -432,8 +441,7 @@ class DiscoursePage(QWidget):
         self.tree.setUpdatesEnabled(True)
         self.tree.blockSignals(False)
         if self.tree.topLevelItemCount():
-            first = self.tree.topLevelItem(0)
-            self._go_to(first.child(0) if first.childCount() else first)
+            self._go_to(self._first_to_judge(self.tree.topLevelItem(0)))
         self._show_selection()
         self._update_counts()
 
@@ -465,6 +473,7 @@ class DiscoursePage(QWidget):
                 item.setText(0, clock(line.start_offset_ns - rec))
                 item.setText(1, labels.review.participant_name(line.participant_id))
                 item.setText(2, line.text)
+                item.setToolTip(2, line.text)
                 if urgent and i in hits:
                     item.setFont(2, bold)
                 self._items[i] = item
@@ -482,10 +491,15 @@ class DiscoursePage(QWidget):
         top.setText(1, f"{len(view.line_ids)} line(s)")
         top.setText(2, view.what)
         top.setText(3, "" if view.outcome == "none" else view.outcome)
-        tip = "The model's description, for orientation only. It is not evidence."
+        about = f"Exchange: {view.what}"
+        if view.outcome != "none":
+            about += f" ({view.outcome})"
         if view.doubt:
-            tip += f"\nDoubt: {view.doubt}"
-        top.setToolTip(2, tip)
+            about += f"\nDoubt: {view.doubt}"
+        top.setData(0, ABOUT_ROLE, about)
+        top.setToolTip(
+            2, f"{about}\n(The model's description, for orientation only: not evidence.)"
+        )
         italic = QFont()
         italic.setItalic(True)
         top.setFont(2, italic)
@@ -541,6 +555,15 @@ class DiscoursePage(QWidget):
             out += [line_id] if line_id else list(item.data(0, EXCHANGE_ROLE) or [])
         return list(dict.fromkeys(out))
 
+    def _first_to_judge(self, top: QTreeWidgetItem) -> QTreeWidgetItem:
+        """The first row of an exchange that deserves a look, else its first row."""
+        rows = [top.child(i) for i in range(top.childCount())]
+        for row in rows:
+            x = self._current.get(row.data(0, LINE_ROLE))
+            if x is not None and x.rank is not None:
+                return row
+        return rows[0] if rows else top
+
     def _go_to(self, item: QTreeWidgetItem) -> None:
         """Make ``item`` the only selected row: edits apply to the whole selection."""
         flags = QItemSelectionModel.SelectionFlag
@@ -572,6 +595,8 @@ class DiscoursePage(QWidget):
         ids = self.selected_lines()
         single = self._selected_label()
         labels = self.labels
+        top = self._current_exchange()
+        self.exchange_label.setText((top.data(0, ABOUT_ROLE) if top is not None else "") or "")
         editable = (
             bool(ids)
             and labels is not None
@@ -763,7 +788,7 @@ class DiscoursePage(QWidget):
         index = self.tree.indexOfTopLevelItem(top) + 1
         following = self.tree.topLevelItem(index)
         if following is not None:
-            self._go_to(following.child(0) or following)
+            self._go_to(self._first_to_judge(following))
             self.tree.scrollToItem(following, QAbstractItemView.ScrollHint.PositionAtTop)
 
     def accept_selected(self) -> None:

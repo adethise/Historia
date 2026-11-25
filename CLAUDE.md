@@ -29,7 +29,8 @@ Phase 1 is complete and merged into `main` (plan: `docs/plans/phase-1.md`). The
 user closed its checkpoint on the strength of the first real session instead of
 the scripted two-person gate test. The evidence for each exit gate is in the
 plan's "Checkpoint outcome". Phase 2 is complete and merged into `main`
-(see "Phase 2 status"). Phase 3 has not started.
+(see "Phase 2 status"). Phase 3 is built on branch `phase-3`; its checkpoint is open
+(see "Current phase").
 
 - Stack: uv + Python 3.12 (ADR 0002); Node sidecar for Discord voice receive with
   DAVE (`sidecar/`, ADR 0003); Ogg Opus pass-through, 30 s chunks, shared timeline
@@ -47,7 +48,8 @@ plan's "Checkpoint outcome". Phase 2 is complete and merged into `main`
   `playback/` (span decoding, sounddevice output), `evaluation/` (STT metrics and
   harness), `gui/` (incl. the Review tab), `cli.py`, `verify.py`, `logs.py`.
   `uv run historia` opens the window; subcommands are the CLI.
-- Tests: `uv run pytest` (fast), `-m slow` (real Whisper tiny), `-m live` (real
+- Tests: `uv run pytest` (fast), `-m slow` (real Whisper tiny), `-m llm` (real model,
+  costs money), `-m live` (real
   Discord with the test bots in the git-ignored `.env`; check them with
   `uv run python scripts/check_discord_setup.py`), `npm test --prefix sidecar`.
 - Operator docs: `docs/operator-guide.md`; install: `scripts/install.ps1`.
@@ -88,13 +90,23 @@ plan's "Checkpoint outcome". Phase 2 is complete and merged into `main`
   `docs/plans/phase-2-hint-evaluation.md`. Its runs are kept in `Documents\Historia
   Evaluation` (transcripts, no audio), which the deletion workflow does not cover.
 
-## Current phase: none (Phase 2 closed, Phase 3 not started)
+## Current phase: 3 (discourse classification), awaiting its human checkpoint
 
-Phase 3 (relevance and IC/OOC classification) is next; start it only when the user
-asks, with its own plan in `docs/plans/`. What Phase 2 delivered: a reviewer can hear the source
-behind any transcript line and correct text, speaker, time bounds, and names in
-an append-only overlay that never rewrites raw audio or raw STT output. Name
-corrections grow the campaign glossary.
+Plan, status and checkpoint steps: `docs/plans/phase-3.md`. Decisions: ADR 0014 (one
+joint call per window, disjoint windows, five label dimensions) and 0015 (provider port,
+consent for cloud text, run layout, label overlay).
+
+- Code: `skills/` (provider port, Anthropic adapter, `text_consent`, `table`,
+  `classify/`), `evaluation/discourse.py`, `gui/discourse_page.py`,
+  `gui/classify_dialog.py`. Tests: `tests/skills/`; `-m llm` calls a real model (costs
+  money).
+- No real model has been called yet: needs the user's API key (fixtures) and the group's
+  agreement (real session). Never send real transcript text without a recorded
+  `model_text_consent`.
+- The evaluation is bounded on purpose (plan §6): at most two prompt revisions on
+  fixtures and one after the real check, then document what still fails. Changing the
+  prompt means bumping `SKILL_VERSION`.
+- A model's exchange descriptions and notes are never evidence or input to another call.
 
 Everything built in Phases 1 and 2 stays binding: the consent rules, the evidence
 vault, the append-only review overlay, and recording that never depends on STT, an LLM, the GUI, or network access
@@ -124,7 +136,7 @@ Define ports/protocols first, then adapters. Important boundaries are:
 - `capture`: Discord voice reception and per-speaker chunking.
 - `storage`: manifests, atomic writes, integrity metadata, and lookup.
 - `transcription`: provider-independent STT request/result types.
-- `skills`: later, portable prompts plus versioned structured schemas.
+- `skills`: model-provider port, portable prompts plus versioned structured schemas.
 - `evaluation`: later, blinded cross-provider comparisons.
 
 Avoid a generic framework until two concrete implementations prove the abstraction.
@@ -145,7 +157,6 @@ start/end time, status, and cost/usage when available for each derived run.
 
 See `docs/roadmap.md` for scope:
 
-- Phase 3: relevance and IC/OOC classification.
 - Phase 4: claims and canon.
 - Phase 5: events, characters, notes, character histories, and search.
 - Phase 6: spotlight balance and longitudinal consistency.

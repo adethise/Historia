@@ -260,3 +260,45 @@ with evidence hashes unchanged; then the live gates; then increment 10.
 | # | Increment | Status | Main tests |
 |---|---|---|---|
 | 0 | Plan, ADRs, roadmap note | done | — |
+| 1 | Labels, schema, validator, windows | done | `tests/skills/test_windows.py`, `test_validate.py` |
+| 2 | Provider port, Anthropic adapter, key | done | `test_anthropic_provider.py`, `tests/test_secrets.py` |
+| 3 | Text consent, roster, withheld lines | done | `test_consent_and_table.py` |
+| 4 | Run engine, `historia classify` | done | `test_run.py`, `test_cli_classify.py` |
+| 5 | Label journal, fold, projection | done | `test_labels.py` |
+| 6 | Deletion and export | done | `tests/review/test_manage_skill_runs.py` |
+| 7 | Discourse tab | done | `tests/gui/test_discourse_page.py` |
+| 8 | Fixtures, scorer | done; **live gates not run** (no API key yet) | `tests/evaluation/test_discourse_fixtures.py` |
+| 9 | Docs, full suites, renders | done | — |
+| 10 | Human checkpoint | open | — |
+
+Deviations and details settled while building:
+- **Fixtures** are 13 exchanges, 141 lines: 85 that must not assert an event, 38 that
+  must. They run joined into one session (two windows), so topic changes are tested too.
+- **Runs are numbered.** "Newest" follows the run number, because clocks can repeat.
+- **A cost limit** ($20 by default) stops a run before the next window.
+- **Pilots can be previewed** in the window, read-only, human labels hidden.
+- **Resume** requires byte-identical input: text, agreements, seats and names.
+- **Deleting a participant** also clears the model's notes from the label events that
+  stay, since a note may paraphrase anyone.
+- **A label's quote that is not found** keeps its label, flagged.
+
+Dry run on a local copy of the real session with a fake model (nothing sent): 52 windows
+of 60–100 lines covering all 4,034 lines once; input built in 0.2 s; tab opens in 0.5 s;
+accepting 100 lines takes 0.5 s. Estimated cost: Opus 5.5 $9.68, Sonnet 5.5 $4.84,
+Haiku 5.5 $0.24. The estimate's output size is a guess until a real run.
+
+### Not verified
+- Anything about classification quality: no real model has been called.
+- The structured-output schema against the real API (complexity limits), and real token
+  counts and cost.
+- The Discourse tab on a real display; renders were checked offscreen with invented text.
+- The size of "Needs a look" on real labels.
+
+### Checkpoint steps
+1. Set the API key (Models menu). Run `uv run historia eval-discourse --passes 2`
+   (about 4 calls, invented text only). At most two prompt revisions, then stop.
+2. Optionally one pass each with `--model claude-sonnet-5-5` and `claude-haiku-5-5`.
+3. Record the group's agreement and roles; run the three-excerpt pilot; read it.
+4. Classify the session; note cost and time; go through "Needs a look"; judge the
+   24-line check sample.
+5. Record results here and close the phase.
