@@ -70,6 +70,9 @@ marks it as a derived aggregate. It must carry uncertainty and must be able to s
 
 ## Stage 1: relevance and discourse mode
 
+> The fields below were a first suggestion. The labels in use are defined in
+> ADR 0014 (`docs/adr/0014-discourse-classification.md`).
+
 Classify small context windows while returning labels per segment/span. Suggested
 non-exclusive fields:
 

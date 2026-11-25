@@ -1,0 +1,262 @@
+# Phase 3 plan: context-aware discourse classification
+
+Status: approved by the user on 2026-11-25. Progress: §11.
+
+## Context
+
+Phase 2 produced the corrected ("effective") transcript. Phase 3 adds the first
+interpretive skill: it describes what kind of discourse each line is, so later
+skills can choose their material. It never decides canon and never filters. Input
+is noisy French Whisper output with ~8 % word errors, so lines must be read in
+context. Evaluation is deliberately bounded (§6).
+
+Decisions: ADR 0014 and 0015. Branch: `phase-3`.
+
+## 1. Assessment of what exists
+
+**Measured on the real session (counts only, no text read):** 4,034 lines, 42,007
+words, 5 speakers, 14.6 lines/min, 2,328 lines overlap another speaker. Median line
+8 words; 315 lines exceed 25 words and hold 27 % of all words. There are 439 silences
+over 3 s and 172 over 5 s.
+
+| Reused as is | Where |
+|---|---|
+| Stable line IDs (frozen base), revisions, text/speaker in effect | `review/session.py`, `review/fold.py` |
+| Append-only journal, atomic files, session lock | `storage/journal.py`, `atomic.py`, `lock.py` |
+| Run pattern (`run.json`, raw first, new ID per attempt, `abandoned`) | `transcription/run.py` |
+| Worker subprocess with `progress:` / `ERROR:` lines | `gui/sessions_page.py`, `cli.py` |
+| Playback, glossary, test sessions, evidence guard | `playback/`, `review/glossary.py`, `tests/support/review.py` |
+
+| Gap | Consequence for Phase 3 |
+|---|---|
+| No record of who is GM or who plays whom | Without it, GM narration and a player's proposal look alike. Add a small table roster (§5). |
+| `effective.jsonl` is an export that can lag the journal | Read through `ReviewSession`, not the file; record the revision. |
+| Recording consent covers local processing only (ADR 0005) | Sending text to a provider needs its own recorded consent (§5). |
+| `manage.py` ignores `derived/` when deleting a participant | Must be extended, or their words would survive in raw model output. |
+| `redaction.py` knows Discord tokens only | Add API keys. |
+| Splitting a line creates new line IDs | Children are "unlabelled" until re-run; never guessed from the parent. |
+
+## 2. Approaches compared
+
+| | 1. Per line + context | 2. Summary, then labels | 3. Joint call per window | 4. Whole session cached, ask per window |
+|---|---|---|---|---|
+| Noisy text | Weak: one line carries the decision | Good, if the summary is right | Good: labels and source together | Good |
+| Multi-line exchanges | Re-derived for every line, inconsistently | Good | **Best: one reading labels all its lines** | Good |
+| Error propagation | Low | **High: labels inherit a wrong summary** | Medium: stays inside one window | Medium, plus hindsight |
+| Ambiguity, evidence | Per line only | Summary drops doubt | Doubt and cited lines in the output | Same as 3 |
+| Parallel conversations | Weak | Summary flattens them | Exchanges may interleave | Same as 3 |
+| Calls / cost (real session) | ~4,000 calls; highest | 2 × ~52, sequential | **~52 calls** | ~52 plus the whole session read each time |
+| Complexity | Low | Highest (two prompts, two schemas) | **Low** | Medium |
+| Ease of review | Line by line | By summary | **By exchange, with its lines** | By exchange |
+
+Approach 4 is rejected for a semantic reason too: hours of hindsight would describe
+what a line turned out to be, not what it was when said. That is Phase 4's job.
+
+**Selected: 3.** One call per window returns the exchanges (short description
+first) and one label set per line. The single call you asked about is enough.
+
+### Failure modes, and what I changed after reconsidering once
+
+| Failure mode | Design response |
+|---|---|
+| Joke or abandoned plan becomes an event | `sincerity` separate from `act`; `abandoned` and `hypothetical` statuses; hard regression gate; rule flags |
+| A wrong description colours its labels | Source is in the same call; descriptions are display-only, never input to another call or skill |
+| A running summary spreads one error through the session | **Dropped.** Windows get raw preceding lines instead. They are then independent, parallel and retryable one by one |
+| Overlapping windows disagree | **Removed by construction.** Overlap is read-only context; each line is classified in exactly one window, so there is nothing to reconcile |
+| Self-reported confidence is unreliable | **Review queue driven mainly by deterministic rules**, confidence second |
+| Lines skipped or duplicated in the output | Code validation: every target line exactly once |
+| Transcript corrected after the run | Each label stores its text's hash; a mismatch marks it stale |
+| Speech in the transcript reads as instructions | Transcript is delimited data; model has no tools; output is schema-bound |
+
+Known weakness kept: a line clarified more than ~25 lines past its window is missed.
+
+## 3. Labels
+
+Five independent dimensions per label set. Values name discourse, not truth.
+
+| Dimension | Values |
+|---|---|
+| `topic` (1 or more) | `fiction`, `rules`, `table` (logistics, tech), `off_topic`, `unclear` |
+| `mode` | `in_character`, `out_of_character`, `narration` (tells what happens in the fiction: GM or a player about their own character), `unclear` |
+| `act` | `declare_action`, `propose`, `agree`, `decline` (refuse, retract), `question`, `assert`, `describe`, `instruct`, `interjection`, `other`, `unclear` |
+| `sincerity` | `sincere`, `joke`, `sarcasm`, `unclear` |
+| `fiction` | `narrated`, `declared` (now, outcome not given), `intended` (later), `hypothetical`, `abandoned` (raised, then dropped or replaced in view), `claimed` (a character says so), `speculated`, `recalled` (retelling earlier play), `none`, `unclear` |
+
+Plus `garbled` (text looks misheard), `confidence` high/low, `because` (lines that
+settle the label), `note` (required when low; states the alternative reading).
+
+Changes from your illustrative list, and why:
+- **`relevance` becomes `topic`.** Relevance depends on the consumer; topic does not.
+- **Joke/sarcasm is a dimension, not an act.** A sarcastic line is also an agreement or a proposal.
+- **"Rules clarification" is not an act**: it is topic `rules` + `assert`/`question`.
+- **"Mixed" is not a value.** A line can carry several label sets, each with an exact
+  `quote` located by code. A quote that can't be located keeps its labels, unanchored and flagged.
+- **`recalled` added**: a recap must not look like new events.
+- **No lie label.** A lie is `in_character` + `assert` + `claimed`. Truth is Phase 4; mishearing is `garbled`.
+- **Rumor** is `claimed` or `speculated` here; Phase 4 names it.
+
+**Event-asserting** is the derived property that matters for safety: `fiction` in
+{`narrated`, `declared`} with `sincerity` not joke/sarcasm.
+
+**Exchanges:** per window, numbered, possibly interleaved. Each has a description of
+at most 40 words in the session's language, an outcome (`settled`, `open`, `none`, `unclear`)
+and a doubt note. Every line belongs to one exchange.
+
+Your baron example: line 1 → `narration/declare_action/abandoned`, because line 3;
+line 2 → `decline/sarcasm/none`; line 3 → two label sets, `decline` then `declare_action/declared`;
+line 4 → `narration/describe/narrated`, and what the NPC says → `claimed`.
+
+## 4. Windows
+
+- Targets of 60–100 consecutive lines (time order), cut at the longest silence in that
+  range. On the real session: 52 windows, median cut silence 6.8 s, none under 1 s.
+- 25 context lines before and after, marked "context, do not classify".
+- Lines are numbered locally; code maps back to line IDs. The model never sees UUIDs.
+- Each line shows time, speaker tag (`GM`, `P2 plays Seryn`), overlap mark, text, and
+  silences over 5 s. Excluded lines are omitted.
+- Deterministic: same revision and parameters give the same windows. Thresholds are parameters recorded in the run.
+
+## 5. Provider, consent, provenance
+
+**Port** (`skills/provider.py`): `ModelRequest` (system, user, JSON schema, model,
+effort, max tokens) → `ModelResponse` (text, raw, stop reason, model returned,
+usage, request ID, latency) or `ProviderError(kind, retryable)`. No generic agent or
+skill framework.
+
+**Adapter** (`skills/anthropic_provider.py`, official `anthropic` SDK):
+- Structured output via `output_config.format`; streaming; `effort: medium` set explicitly;
+  cached system block; SDK retries for 429/5xx/network.
+- Our own validation is always the judge, whatever the provider guarantees.
+- `max_tokens` or `refusal` stops count as failures.
+- **Server-side model fallback is not enabled**: a run must be one model. A refusal fails that window only and stays visible.
+- Default model `claude-opus-5-5`, configurable. Price table carries a date; unknown model → cost unknown.
+- Key in Credential Manager (or `ANTHROPIC_API_KEY`), typed by you, never on a command line.
+
+**Estimated cost per 4.6 h session** (from line counts and current list prices; *not yet measured*):
+Opus 5.5 about $7–11, Sonnet 5.5 about half, Haiku 5.5 under $0.50. About 15 min at 4 calls in parallel.
+The window shows the estimate before starting.
+
+**Cloud-text consent.** Per session and participant, the operator records "agrees that
+transcript text (never audio) goes to <provider>" in `audit.jsonl`. Default is no.
+Lines of anyone who has not agreed are withheld: neither classified nor shown as context,
+and reported as withheld. Display names and Discord IDs are never sent (names spoken in the text are).
+
+**Table roster.** `<Chronicle>/table/roles.jsonl`, append-only snapshots: person → GM/player/unknown, characters.
+Asked once, prefilled afterwards. Optional, with a warning. The run records the snapshot used.
+
+**Glossary.** Canonical names and unambiguous misheard forms go in the prompt as reading help
+(revision recorded). The prompt forbids rewriting the transcript. No entity skill.
+
+**Run layout** (`sessions/<id>/derived/classify-discourse/<run>/`):
+
+```text
+run.json                    skill id/version, prompt + schema hashes, provider, model, parameters,
+                            base id, transcript revision, journal hash, roster, glossary revision,
+                            withheld lines, window plan, status, usage and cost totals
+windows/w001/input.json     target and context line IDs, text hashes, rendered prompt
+windows/w001/attempt-1.json raw response, stop reason, usage, request ID; written before parsing
+windows/w001/result.json    validated output + warnings, or the validation errors
+```
+
+- Invalid output: one retry, then that window is `failed`. Every attempt is kept.
+- Hard errors (bad JSON, enum, missing/duplicate/unknown line) fail the attempt. Soft ones (unlocatable quote, bad `because`) drop the field with a warning.
+- Statuses: `running`, `completed`, `incomplete`, `failed`, `cancelled`, `abandoned`. Retrying an `incomplete` run redoes only its missing windows.
+- Only `completed` runs take effect on their own (newest wins). An `incomplete` run counts only if you choose "Use this run", which is recorded. Pilot runs never count.
+- Holds the session lock; reads the review read-only; never touches audio, STT, or recording.
+
+**Human label corrections** (`corrections/labels.jsonl`): separate append-only journal under the existing review lock,
+so labels never change the transcript revision. Events `set`, `accept`, `use_run`, each with undo:
+author, time, before/after, run ID, text hash, reason.
+- Effective label = human value if any, else the current run's. Human values survive re-runs.
+- If the line's text changed since, the label is shown as stale.
+
+**Projection** `transcript/labels.jsonl`: one record for **every** line, including unlabelled, withheld and stale ones,
+with origin (model / accepted / corrected). Nothing is filtered; Phase 4 declares what it selects.
+
+## 6. Bounded evaluation
+
+**Fixtures** (`tests/fixtures/discourse/`, invented, mostly French): about 12 exchanges, ~150 lines. Your nine cases,
+plus recap of past events, GM retraction, and two interleaved conversations. Expected labels give
+accepted values per dimension, plus `must_not` for dangerous readings. Prompt examples never reuse fixtures.
+
+**Regression** (`pytest -m llm`, opt-in, roughly $1 per pass): fixtures through the real pipeline.
+- **Gate 1 (hard): zero dangerous errors** in two consecutive passes. Dangerous = a line whose expected reading is not event-asserting is labelled so.
+- Gate 2: agreement ≥ 85 % on `mode` and `fiction`, over lines with a clear expected value.
+- No gate on `act`, `topic`, `confidence`; reported only.
+- Limits: small, invented, written by the same author as the prompt; catches regressions, does not estimate real accuracy.
+
+**Budget, then stop:** at most two prompt revisions on fixtures and one after the real check. One pass each on Sonnet 5.5 and Haiku 5.5,
+recorded for your cost choice, with no tuning. What still fails is documented.
+
+**Your review: 24 spans** (seeded; filter in the window): 12 event-asserting, 6 joke/hypothetical/abandoned, 6 low-confidence.
+*Decision it supports:* may Phase 4 treat event labels as usable by default? ≤ 1 dangerous error in the 12 → yes.
+2 or more → one prompt revision, then Phase 4 treats them as hints until accepted.
+Even 0 of 12 only bounds the true rate below ~22 %; this is a sanity check, not an accuracy figure.
+
+## 7. Reviewer workflow (new "Discourse" tab)
+
+- Shares the session (and lock) open in the Review tab. "Classify…" shows consent, roster, model and cost, then runs in the background.
+- Left: exchanges in time order with description, outcome and flag count; expand to lines with label chips. Right: labels of the selected line (combos), note, cited lines highlighted, model value vs. correction, history, Play.
+- Opens on **Needs a look**, dangerous first:
+  1. event-asserting and (low confidence or garbled);
+  2. contradictions: non-GM `narrated`; `fiction` set without topic `fiction`; `out_of_character` + `declared`; joke + `declared`;
+  3. other low confidence; stale or unlabelled lines.
+- `A` accepts a whole exchange; a multi-selection changes one dimension at once; Ctrl+Z undoes; Space plays. Other filters: All, Event-asserting, Jokes, Corrected, Check sample.
+- Nothing needs approval for later phases: unreviewed labels are effective with origin `model`.
+
+## 8. Increments
+
+Each ends with `uv run pytest` passing, exact results reported, and a commit. The raw-evidence guard
+(`tests/support/review.py`) runs in every run/label test.
+
+| # | Increment | Guards against | Key tests |
+|---|---|---|---|
+| 0 | Plan, ADRs, roadmap note | undocumented decisions | doc link check |
+| 1 | Labels, schema, validator, window planner (`skills/classify/`) | lines lost, doubled or attached to the wrong ID | hypothesis: every line in exactly one window; validator rejects each hard error; schema file matches constants; quotes with accents and repeats |
+| 2 | Provider port, fake, Anthropic adapter, key storage, redaction | key leak; truncated or refused output accepted | stubbed SDK client: refusal, max_tokens, 401, 429, network; key never in logs, run files, argv |
+| 3 | Consent events, roster, withheld lines | text sent without agreement | default none; a withheld line appears in no request; withdrawal affects the next run; no Discord ID or display name in a prompt |
+| 4 | Run engine, `historia classify` | partial or failed run taking effect; evidence touched | crash mid-run → `abandoned`, resumes; invalid then valid; raw saved before parsing; 1 of 5 windows fails → not effective; provenance complete |
+| 5 | Label journal, fold, projection | correction lost on re-run; wrong text labelled | re-run keeps human values; text edit → stale; split → unlabelled; undo; transcript revision unchanged; projection holds every line |
+| 6 | Deletion and export cover runs and labels | a deleted person's words surviving in model output | participant deletion removes every run of the session (previewed) and their label events; crash/resume; single-run deletion |
+| 7 | Discourse tab | UI differing from the journal | pytest-qt: accept, correct, restart, undo, filters, worker failure shown, read-only mode |
+| 8 | Fixtures, scoring, `-m llm`; final prompt | events invented from jokes | scorer on hand-made outputs, then the live gates (§6) |
+| 9 | Operator guide, architecture, CLAUDE.md; offscreen renders | — | `uv run pytest`, `-m slow`, sidecar tests |
+| 10 | **Human checkpoint** | — | pilot of 3 windows, full run, 24-span check |
+
+Increments 1–7 and 9 need no key and no real data; 8's live part needs the key; 10 needs the key and consent.
+Phase 3 closes when: the fixture gates pass, the real session is classified, the 24 spans are judged, corrections persist, and review time and real cost are recorded.
+
+**Critical files.** New: `skills/provider.py`, `skills/anthropic_provider.py`, `skills/classify/{schema,windows,prompt,validate,run,labels}.py`
+(+ `prompt.md`), `gui/discourse_page.py`. Changed: `cli.py`, `secrets_store.py`, `redaction.py`, `settings.py`, `review/manage.py`,
+`gui/main_window.py`, `gui/manage_dialog.py`, `pyproject.toml` (add `anthropic`, marker `llm`).
+
+**End-to-end verification:** fake-provider session through CLI and window (classify → review → correct → re-run → export → delete participant)
+with evidence hashes unchanged; then the live gates; then increment 10.
+
+## 9. ADRs to file
+
+- **0014 Discourse classification.** Joint call per window; disjoint targets with read-only context; five dimensions, spans by quote;
+  descriptions are never evidence or input; labels never gate; rejected approaches 1, 2, 4 and carried summaries.
+- **0015 Model provider, cloud text, and label overlay.** Provider port and Anthropic adapter; per-participant consent for text;
+  one model per run, no fallback; run layout and which runs take effect; separate label journal; deletion scope.
+
+## 10. Known, inferred, untested
+
+- **Known:** session shape and window cuts (measured); list prices; structured-output limits; repository contracts.
+- **Inferred:** token and cost estimates; 25 context lines suffice for most clarifications; the roster helps separate GM from player.
+- **Untested:** classification quality on this French transcript; size of the "Needs a look" list (aim ≤ 10 % of lines); refusals on violent fiction; whether a cheaper model passes the gates.
+
+**Out of scope:** canon, claims, entities, batch API, second provider, shared skill runner, whole-session context, automatic re-runs.
+
+## What I need from you (not technical, none blocks increments 1–7)
+
+1. An Anthropic API key (Console, billed separately from a Claude plan), entered by you in Historia before increment 8.
+2. The group's agreement to send transcript text to Anthropic, before increment 10.
+3. Who is GM and who plays whom, entered once in the window.
+4. At the checkpoint: the 24 spans, and the model choice given the recorded cost and fixture results.
+
+## 11. Implementation status
+
+| # | Increment | Status | Main tests |
+|---|---|---|---|
+| 0 | Plan, ADRs, roadmap note | done | — |

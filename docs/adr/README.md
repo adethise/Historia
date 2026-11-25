@@ -20,6 +20,8 @@ An accepted ADR is not rewritten; a later ADR supersedes it and both are marked.
 | 0011 | [Playback of source spans for review](0011-review-playback.md) | Accepted |
 | 0012 | [Transcript lines follow sentences](0012-sentence-lines.md) | Accepted |
 | 0013 | [Transcription is never hinted with names](0013-transcription-is-not-hinted.md) | Accepted |
+| 0014 | [Discourse classification: one joint call per window, five dimensions](0014-discourse-classification.md) | Accepted |
+| 0015 | [Model provider, consent for cloud text, and the label overlay](0015-model-provider-and-label-overlay.md) | Accepted |
 
 ## Decisions Phase 1 must record
 

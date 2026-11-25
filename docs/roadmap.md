@@ -58,7 +58,8 @@ strength of a real 4½-hour, five-person session, instead of the scripted
 two-person gate test (evidence: `docs/plans/phase-1.md`, "Checkpoint outcome").
 Phase 2 is complete and merged into `main`: the real session was reviewed and
 exported, and the evaluation it fed is closed (`docs/plans/phase-2.md`, "Checkpoint
-outcome"). Phase 3 has not started. See `CLAUDE.md`.
+outcome"). Phase 3 is in progress on branch `phase-3` (`docs/plans/phase-3.md`).
+See `CLAUDE.md`.
 
 ## 2. Phase overview
 
@@ -153,7 +154,8 @@ for those sessions was built from the correction flow.
 
 ### Phase 3 — Relevance and IC/OOC skill
 
-**Goal.** First interpretive skill: label each transcript span by relevance,
+**Goal.** First interpretive skill: label each transcript span by topic (relevance
+depends on the consumer, ADR 0014),
 discourse mode (IC/OOC/narration), speech act, and fictional status, so each
 later skill can select the material it needs without anything being deleted.
 
