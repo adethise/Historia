@@ -31,7 +31,10 @@ from historia.storage.lock import SessionLock
 from historia.storage.vault import SessionVault
 
 DELETIONS_FILE = "deletions.jsonl"
-EXPORT_PARTS = ("effective", "raw", "review", "audio", "stt")
+EXPORT_PARTS = ("effective", "raw", "review", "labels", "audio", "stt")
+#: Runs of skills that read the transcript (Phase 3): raw model output mixes speakers.
+DERIVED_DIR = "derived"
+LABELS_FILE = "labels.jsonl"  # in corrections/: label events (ADR 0015)
 
 
 class ManageError(Exception):
@@ -124,6 +127,9 @@ def plan_export(vault: SessionVault, parts: set[str]) -> Plan:
         paths += [t / n for n in ("transcript.md", "segments.jsonl", "export.json")]
     if "review" in parts:
         paths += _files(vault.root, "corrections")
+    if "labels" in parts:
+        paths += [t / n for n in ("labels.jsonl", "labels.json")]
+        paths += _files(vault.root, DERIVED_DIR)
     if "audio" in parts:
         paths += _files(vault.root, "audio")
     if "stt" in parts:
@@ -191,6 +197,37 @@ def plan_delete_run(vault: SessionVault, run_id: str) -> Plan:
         if base is not None and base.stt_run_id == run_id:
             plan.blocked = "corrections are attached to this run (the review base)"
     return plan
+
+
+def plan_delete_skill_run(vault: SessionVault, skill: str, run_id: str) -> Plan:
+    """One classification run: its prompts, raw answers and labels. Labels a person set
+    or accepted stay (they are review records)."""
+    items = _items(vault, _files(vault.root, f"{DERIVED_DIR}/{skill}/{run_id}"), "delete")
+    plan = Plan(
+        "delete a classification run",
+        vault.id,
+        {"kind": "skill_run", "skill": skill, "run_id": run_id},
+        items,
+    )
+    if not skill or not run_id or not items:
+        plan.blocked = "no such run"
+    plan.notes.append(
+        "This cannot be rebuilt without calling the model again. Labels that a person "
+        "corrected or accepted are kept."
+    )
+    return plan
+
+
+def skill_runs(vault: SessionVault) -> list[tuple[str, str]]:
+    """``(skill, run id)`` of every run folder under ``derived/``."""
+    root = vault.root / DERIVED_DIR
+    return [
+        (s.name, r.name)
+        for s in (sorted(root.iterdir()) if root.exists() else [])
+        if s.is_dir()
+        for r in sorted(s.iterdir())
+        if r.is_dir()
+    ]
 
 
 def plan_delete_session(vault: SessionVault) -> Plan:
@@ -267,6 +304,9 @@ def execute_delete(
         fresh = {
             "derived": lambda: plan_delete_derived(vault),
             "run": lambda: plan_delete_run(vault, plan.target["run_id"]),
+            "skill_run": lambda: plan_delete_skill_run(
+                vault, plan.target["skill"], plan.target["run_id"]
+            ),
             "session": lambda: plan_delete_session(vault),
         }[kind]()
         _same(plan, fresh)
@@ -287,7 +327,7 @@ def execute_delete(
                     "files": len(plan.items),
                 }
             )
-        elif kind == "derived":
+        elif kind in ("derived", "skill_run"):
             _remove(vault, plan.items)
         else:
             if review_lock is not None:
@@ -366,7 +406,51 @@ def _participant_scope(vault: SessionVault, pid: str) -> dict[str, Any]:
         "base_ids": base_ids,
         "events": parsed,
         "dropped_events": dropped,
+        "gone_lines": gone | _attributed_lines(base, parsed, pid),
     }
+
+
+def _attributed_lines(base: Any, events: list[dict[str, Any]], pid: str) -> set[str]:
+    """Lines on other people's tracks that were ever attributed to this person."""
+    if base is None:
+        return set()
+    return {
+        e["target"]["line_id"]
+        for e in events
+        if e.get("kind") == "speaker"
+        and pid
+        in (
+            (e.get("after") or {}).get("participant_id"),
+            (e.get("before") or {}).get("participant_id"),
+        )
+    }
+
+
+def _without_labels(vault: SessionVault, gone: set[str]) -> tuple[list[str], int]:
+    """Label events without those lines, and how many there were.
+
+    A model's notes may paraphrase anyone, so they are cleared from the events that stay
+    (everywhere at once, so each event still matches the one before it)."""
+    from historia.storage.journal import dumps
+
+    def clear(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: None if k == "note" else clear(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [clear(v) for v in value]
+        return value
+
+    kept, total = [], 0
+    for raw in _jsonl(corrections_dir(vault) / LABELS_FILE):
+        try:
+            e = json.loads(raw)
+        except ValueError:
+            total += 1  # a torn line may hold anything: drop it
+            continue
+        total += 1
+        if (e.get("target") or {}).get("line_id") not in gone:
+            kept.append(dumps(clear(e)))
+    return kept, total
 
 
 def plan_delete_participant(vault: SessionVault, participant_id: str) -> Plan:
@@ -441,6 +525,19 @@ def plan_delete_participant(vault: SessionVault, participant_id: str) -> Plan:
                 f"removes {len(scope['dropped_events'])} correction(s) of those lines",
             )
         )
+    labels_path = corrections_dir(vault) / LABELS_FILE
+    if labels_path.exists():
+        kept, total = _without_labels(vault, scope["gone_lines"])
+        items.append(
+            Item(
+                f"corrections/{LABELS_FILE}",
+                labels_path.stat().st_size,
+                "review",
+                "rewrite",
+                f"removes {total - len(kept)} of {total} label event(s); clears the model's notes",
+            )
+        )
+    items += _items(vault, _files(vault.root, DERIVED_DIR), "delete")
     items += _items(vault, _files(vault.root, "transcript"), "delete")
     plan = Plan(
         f"delete {name}'s data from this session",
@@ -455,6 +552,9 @@ def plan_delete_participant(vault: SessionVault, participant_id: str) -> Plan:
     plan.notes += [
         "Everyone else's audio, transcript segments and corrections stay byte-for-byte.",
         "The transcript is rebuilt without this person afterwards.",
+        "Every classification run of this session is deleted, because a model's answers mix "
+        "speakers. Labels set or accepted by a person for the others are kept; the "
+        "session can be classified again.",
         "Lines on other people's tracks that were attributed to this person are excluded "
         "from the corrected transcript; that audio stays on those tracks.",
         "The consent history (audit log) keeps who consented, without any speech.",
@@ -529,6 +629,20 @@ def _participant_steps(
         if len(keep_events) != len(raw_events):
             replace_file(jpath, "".join(x + "\n" for x in keep_events).encode("utf-8"))
             counts["corrections"] += len(raw_events) - len(keep_events)
+        labels_path = corrections_dir(vault) / LABELS_FILE
+        if labels_path.exists():
+            # ``gone`` is empty when resuming after the lines were rewritten; the marker
+            # remembers which lines these were.
+            marked = set(json.loads((vault.root / MARKER).read_text("utf-8")).get("lines", []))
+            kept, total = _without_labels(vault, gone | marked)
+            data = "".join(x + "\n" for x in kept).encode("utf-8")
+            if data != labels_path.read_bytes():
+                replace_file(labels_path, data)
+                counts["label_events"] += total - len(kept)
+    derived = vault.root / DERIVED_DIR
+    if derived.exists():
+        counts["derived_files"] += sum(1 for p in derived.rglob("*") if p.is_file())
+        _rmtree_derived(derived)
     # Audio, last among evidence: until now a crash leaves it in place.
     audio = vault.root / "audio" / pid
     if audio.exists():
@@ -543,6 +657,17 @@ def _participant_steps(
     vault.write_manifest(manifest)
     counts["tracks"] += before - len(manifest["tracks"])
     return dict(counts)
+
+
+def _rmtree_derived(path: Path) -> None:
+    """``run.json`` files go last: a run without one is never read again, so a half
+    deleted run could otherwise look like a run without results."""
+    for f in sorted(path.rglob("*"), key=lambda p: (p.name == "run.json", str(p))):
+        if f.is_file():
+            f.unlink()
+    for d in sorted((p for p in path.rglob("*") if p.is_dir()), key=lambda p: -len(p.parts)):
+        d.rmdir()
+    path.rmdir()
 
 
 def load_base_unchecked(vault: SessionVault):
@@ -600,6 +725,7 @@ def execute_delete_participant(
             tracks = [
                 t["id"] for t in vault.read_manifest()["tracks"] if t["participant_id"] == pid
             ]
+            gone_lines = sorted(_participant_scope(vault, pid)["gone_lines"])
             replace_file(
                 vault.root / MARKER,
                 (
@@ -607,6 +733,7 @@ def execute_delete_participant(
                         {
                             "participant_id": pid,
                             "tracks": tracks,
+                            "lines": gone_lines,
                             "started_utc": iso_utc(clock.utc_now()),
                             "by": author,
                             "fingerprint": plan.fingerprint,
@@ -672,6 +799,8 @@ __all__ = [
     "pending_participant_deletion",
     "plan_delete_participant",
     "plan_delete_derived",
+    "plan_delete_skill_run",
+    "skill_runs",
     "plan_delete_run",
     "plan_delete_session",
     "plan_export",

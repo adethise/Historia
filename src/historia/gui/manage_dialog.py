@@ -29,6 +29,7 @@ ACTIONS = [
     ("export", "Export to a .zip"),
     ("derived", "Delete derived files (rebuildable)"),
     ("run", "Delete an extra STT run"),
+    ("skill_run", "Delete a classification run"),
     ("participant", "Delete one participant's data"),
     ("session", "Delete the whole session"),
 ]
@@ -36,6 +37,7 @@ PART_LABELS = {
     "effective": "corrected transcript",
     "raw": "original transcript",
     "review": "review records",
+    "labels": "classification",
     "audio": "audio (voices)",
     "stt": "raw STT output",
 }
@@ -118,12 +120,15 @@ class ManageDialog(QDialog):
                 if r.get("status") != "deleted":
                     purpose = r.get("purpose", "transcript")
                     self.choice.addItem(f"{r['id'][:8]} · {purpose} · {r.get('status')}", r["id"])
+        elif key == "skill_run":
+            for skill, run_id in M.skill_runs(self.vault):
+                self.choice.addItem(f"{run_id[:8]} · {skill}", (skill, run_id))
         elif key == "participant":
             tracked = {t["participant_id"] for t in self.manifest.get("tracks", [])}
             for p in self.manifest.get("participants", []):
                 if p["id"] in tracked:
                     self.choice.addItem(p.get("display_name") or p["id"], p["id"])
-        self.choice.setVisible(key in ("run", "participant"))
+        self.choice.setVisible(key in ("run", "skill_run", "participant"))
         for box in self.parts.values():
             box.setVisible(key == "export")
         self.plan = None
@@ -141,6 +146,8 @@ class ManageDialog(QDialog):
                 plan = M.plan_delete_derived(self.vault)
             elif key == "run":
                 plan = M.plan_delete_run(self.vault, self.choice.currentData())
+            elif key == "skill_run":
+                plan = M.plan_delete_skill_run(self.vault, *(self.choice.currentData() or ("", "")))
             elif key == "participant":
                 plan = M.plan_delete_participant(self.vault, self.choice.currentData())
             else:

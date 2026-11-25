@@ -215,8 +215,9 @@ class LabelReview:
     def run(self) -> dict[str, Any] | None:
         """The run whose labels are in effect."""
         usable = self.usable_runs()
-        if self.state.chosen_run is not None:
-            return next((m for m in usable if m["id"] == self.state.chosen_run), None)
+        chosen = next((m for m in usable if m["id"] == self.state.chosen_run), None)
+        if chosen is not None:  # a chosen run that was deleted leaves the newest
+            return chosen
         return next((m for m in reversed(usable) if m["status"] == "completed"), None)
 
     def _load_run(self) -> None:
