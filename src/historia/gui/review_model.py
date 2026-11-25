@@ -20,9 +20,7 @@ FILTERS = (
     "Unclear",
     "Excluded",
     "Bleed",
-    "Alt readings",
     "Audit sample",
-    "Verification sample",
 )
 Index = QModelIndex | QPersistentModelIndex
 
@@ -44,9 +42,7 @@ def clock(ns: int) -> str:
 MARK_LEGEND: tuple[tuple[str, str], ...] = (
     ("◆", "Possible name not checked yet: use Check names"),
     ("⚑", "Flagged: the same words on another speaker's microphone at the same time"),
-    ("≈", "The glossary comparison run heard something else"),
     ("◎", "In the audit sample"),
-    ("◇", "In the verification sample: listen, fix, then press R (or U if you can't tell)"),
     ("✎", "Corrected"),
     ("✓", "Marked reviewed"),
     ("?", "Marked unclear"),
@@ -59,21 +55,15 @@ def marks(
     line: EffectiveLine,
     flagged: bool = False,
     audit: bool = False,
-    alt: bool = False,
     names: bool = False,
-    verify: bool = False,
 ) -> str:
     out = []
     if names:
         out.append("◆")
     if flagged:
         out.append("⚑")
-    if alt:
-        out.append("≈")
     if audit:
         out.append("◎")
-    if verify:
-        out.append("◇")
     if line.corrected:
         out.append("✎")
     if line.reviewed:
@@ -98,8 +88,6 @@ class LinesModel(QAbstractTableModel):
         self.show_raw = False
         self.line_flags: dict[str, list] = {}  # line id -> review.flags.Flag
         self.audit: set[str] = set()  # line ids in the audit sample
-        self.verify: set[str] = set()  # line ids in the verification sample
-        self.alts: dict[str, Any] = {}  # line id -> AltReading from a comparison run
         self.name_spellings: set[str] = set()  # folded spellings still to check
         self.names: dict[str, list[str]] = {}  # line id -> its spellings still to check
         self._names: dict[str, str] = {}
@@ -147,11 +135,7 @@ class LinesModel(QAbstractTableModel):
                 continue
             if self.filter == "Bleed" and line.id not in self.line_flags:
                 continue
-            if self.filter == "Alt readings" and line.id not in self.alts:
-                continue
             if self.filter == "Audit sample" and line.id not in self.audit:
-                continue
-            if self.filter == "Verification sample" and line.id not in self.verify:
                 continue
             if self.filter == "Corrected" and not line.corrected:
                 continue
@@ -211,9 +195,7 @@ class LinesModel(QAbstractTableModel):
                 line,
                 line.id in self.line_flags,
                 line.id in self.audit,
-                line.id in self.alts,
                 line.id in self.names,
-                line.id in self.verify,
             )
         if role == Qt.ItemDataRole.ToolTipRole and col == 2 and line.text != line.raw_text:
             return f"Heard as: {line.raw_text}"

@@ -1,29 +1,24 @@
 """Glossary-hint evaluation (docs/plans/phase-2-hint-evaluation.md).
 
-    uv run python scripts/hint_evaluation.py draw --copy COPY --real REAL --session ID --author A
-    uv run python scripts/hint_evaluation.py score --copy COPY --real REAL --session ID
+    uv run python scripts/hint_evaluation.py --copy COPY --real REAL --session ID
 
-COPY is a copy of the Chronicle holding the hinted comparison runs (A: the
-shortest explicit list, B: the glossary, C…: longer explicit lists). REAL is the
-Chronicle the reviewers work in: ``draw`` writes its verification sample there
-(Historia must be closed), ``score`` only reads it. Nothing else in REAL is changed.
+Recomputes the checkpoint's scores. COPY is a copy of the Chronicle holding the
+hinted comparison runs (A: the shortest explicit list, B: the glossary, C…: longer
+explicit lists). REAL is the Chronicle the reviewers work in, with the recorded
+listening sample; it is only read. The runs and the sample were made with the
+options removed at the checkpoint (last in commit 328fcf6).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import random
 import sys
 from pathlib import Path
 
 from historia.core.clock import SystemClock
-from historia.evaluation.hints import Gold, cases, draw, run_texts, score
-from historia.review.flags import (
-    effective_lines,
-    load_verification_sample,
-    write_verification_sample,
-)
+from historia.evaluation.hints import Gold, cases, load_sample, run_texts, score
+from historia.review.flags import effective_lines
 from historia.review.glossary import Glossary
 from historia.review.matching import fold
 from historia.review.session import ReviewSession
@@ -77,7 +72,8 @@ def _runs(vault_root: Path, manifest: dict) -> dict[str, dict]:
     return dict(sorted(out.items()))
 
 
-def _load(copy: Path, session: str):
+def _load(copy: Path, session: str, scored: list[str] | None = None):
+    """``scored``: the sample's own list of names (names added since are not scored)."""
     chronicle = Chronicle.open(copy)
     review = ReviewSession(chronicle.open_session_vault(session), SystemClock(), write=False)
     assert review.base is not None, "no review base"
@@ -91,37 +87,21 @@ def _load(copy: Path, session: str):
             names.setdefault(fold(n), n)
     base = review.base.lines
     texts = {label: run_texts(review.vault.root, run["id"], base) for label, run in runs.items()}
-    all_cases = cases(base, texts, sorted(names.values()))
+    final = scored if scored is not None else sorted(names.values())
+    all_cases = cases(base, texts, final)
     info = {
         "base_id": review.base.id,
         "runs": {label: {"id": run["id"], "hints": _source(run)} for label, run in runs.items()},
-        "names": sorted(names.values()),
+        "names": final,
     }
     review.close()
     return all_cases, info, runs
 
 
-def cmd_draw(args: argparse.Namespace) -> int:
-    all_cases, info, _ = _load(Path(args.copy), args.session)
-    seed = random.SystemRandom().randrange(2**32)
-    design = draw(all_cases, seed) | info
-    real = Chronicle.open(Path(args.real))
-    with ReviewSession(real.open_session_vault(args.session), SystemClock()) as review:
-        if review.base is None or review.base.id != info["base_id"]:
-            raise SystemExit("The copy and the real Chronicle have different review bases.")
-        line_ids = design.pop("line_ids")
-        write_verification_sample(review, line_ids, args.author, design)
-    print(f"Verification sample: {len(line_ids)} lines, seed {seed}")
-    for stratum, ids in design["strata"].items():
-        print(f"  {stratum}: {len(ids)} drawn of {design['population'].get(stratum, 0)}")
-    return 0
-
-
 def cmd_score(args: argparse.Namespace) -> int:
-    all_cases, info, runs = _load(Path(args.copy), args.session)
     real = Chronicle.open(Path(args.real))
     with ReviewSession(real.open_session_vault(args.session), SystemClock(), write=False) as r:
-        record = load_verification_sample(r)
+        record = load_sample(r)
         if record is None:
             raise SystemExit("No verification sample in the real Chronicle.")
         design = record["design"]
@@ -133,6 +113,12 @@ def cmd_score(args: argparse.Namespace) -> int:
                 verified=bool(parts) and all(p.reviewed for p in parts),
                 cant_tell=any(p.unclear is not None for p in parts),
             )
+    all_cases, info, runs = _load(Path(args.copy), args.session, design["names"])
+    same = {label: r["id"] for label, r in info["runs"].items()} == {
+        label: r["id"] for label, r in design["runs"].items()
+    }
+    if info["base_id"] != design["base_id"] or not same:
+        raise SystemExit("The copy does not hold the runs the sample was drawn from.")
     result = score(all_cases, design, gold, design["names"])
     result["gpu_seconds"] = {label: run.get("duration_s") for label, run in runs.items()}
     out = Path(args.copy) / "evaluation" / "hint-evaluation-score.json"
@@ -145,17 +131,10 @@ def cmd_score(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    sub = p.add_subparsers(dest="cmd", required=True)
-    for name, func in (("draw", cmd_draw), ("score", cmd_score)):
-        s = sub.add_parser(name)
-        s.add_argument("--copy", required=True)
-        s.add_argument("--real", required=True)
-        s.add_argument("--session", required=True)
-        if name == "draw":
-            s.add_argument("--author", required=True)
-        s.set_defaults(func=func)
+    for name in ("--copy", "--real", "--session"):
+        p.add_argument(name, required=True)
     args = p.parse_args(argv)
-    return int(args.func(args))
+    return cmd_score(args)
 
 
 if __name__ == "__main__":

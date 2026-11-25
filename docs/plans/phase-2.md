@@ -286,12 +286,12 @@ Branch `phase-2`. Each increment was committed with its tests passing.
 | 7 | Suggestions, bulk correction, name cards | done | `tests/review/test_suggestions.py` |
 | 8 | Flags, audit sample | done | `tests/review/test_flags.py` |
 | 9 | Evaluation harness | done | `tests/evaluation/` (+ a tiny-Whisper experiment, `-m slow`) |
-| 10 | Glossary comparison run, alternative readings | done | `tests/review/test_comparison.py` |
+| 10 | Glossary comparison run, alternative readings | done, then removed from the window and the command line at the checkpoint (ADR 0013) | `tests/review/test_comparison.py` |
 | 11 | Export and deletion with preview | done | `tests/review/test_manage.py` |
 | 12 | Deleting one participant | done | `tests/review/test_delete_participant.py` (incl. crash and resume) |
 | 13 | Docs and dry run | done | see below |
 | 13b | Revision after the first real review: sentences and nouns | done | see "Revision after the first real review" |
-| 14 | Human checkpoint | **next** | — |
+| 14 | Human checkpoint | done (2026-11-25) | see "Checkpoint outcome" |
 
 Deviations from the plan, all found by tests:
 - **Name-like spellings.** A capitalized word at the start of a line also counts
@@ -372,5 +372,33 @@ pre-ticks a spelling only if it is close to the name.
 - The sentence-line thresholds (3 s pause, 12 s fragment gap, 20 s cap) and the
   wordfreq threshold (Zipf 1.5) were set from the real session's counts and its
   first five minutes, not against reviewed text.
-- Any accuracy benefit of glossary hotwords, other models, or per-region
-  decoding: this waits for reviewed gold text at the checkpoint (`historia eval`).
+- Any accuracy benefit of other models or per-region decoding. (Glossary hints were
+  measured at the checkpoint and rejected, ADR 0013.)
+
+## Checkpoint outcome (2026-11-25)
+
+The user reviewed the real session (*Kingmaker*, 2026-11-21): names, the audit sample,
+and a listening sample of 160 lines. They declared that listening the final human
+tagging.
+
+| Exit criterion | Evidence |
+|---|---|
+| Real sessions corrected for names and speakers | 450 of 4,036 lines corrected (500 text corrections: 375 from name cards, 125 by hand), 2 excluded, 9 marked unclear. **No speaker was changed**, so that path is only covered by tests. 3 name cards are still open. |
+| Re-exports reflect the corrections | Checked on a copy: all 4,034 exported lines match the review at revision 888. **The real Chronicle has no corrected export yet** (Export corrected transcript has not been used there). |
+| Raw segments intact and linked | Every exported line links to its raw source; `segments.jsonl` and `transcript.md` are unchanged by the export; `historia verify` passes. |
+| Glossary built from the correction flow | 40 live entries. All 135 recorded variants have an origin: 127 from name cards, 8 from line corrections. |
+| Glossary survives a restored backup and is reused | Automated tests only; not exercised on the real Chronicle. |
+
+**Baseline** (572 checked or corrected lines, which over-represent name errors): WER
+8.2 %, CER 3.9 %. Audit sample (90 lines, the unbiased figure): WER 8.5 %, CER 5.3 %.
+
+**Open question of ADR 0010, settled:** transcription is never hinted with names, and
+names are fixed in review (ADR 0013; method, scores and rejected alternatives in
+`docs/plans/phase-2-hint-evaluation.md`). Names heard as ordinary words are the main
+name error left.
+
+**Not done:**
+- `large-v3-turbo` was not measured: it needs a 1.6 GB download that was not approved.
+- The decision was not confirmed on a second session, because nothing changed.
+- The hinted runs are in a temporary copy outside the repository. The reported scores
+  can be recomputed only while that copy exists.

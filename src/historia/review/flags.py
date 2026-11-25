@@ -34,7 +34,6 @@ BLEED_SIMILARITY = 0.75
 BLEED_MIN_WORDS = 3
 AUDIT_FILE = "audit-sample.json"
 DEFAULT_AUDIT_SIZE = 100
-VERIFY_FILE = "verification-sample.json"
 
 
 @dataclass(frozen=True)
@@ -134,50 +133,6 @@ def create_audit_sample(
         corrections_dir(review.vault) / AUDIT_FILE, (dumps(record) + "\n").encode("utf-8")
     )
     return chosen
-
-
-def load_verification_sample(review: ReviewSession) -> dict[str, Any] | None:
-    """The verification sample's record, if one was drawn for this review base."""
-    path = corrections_dir(review.vault) / VERIFY_FILE
-    if not path.exists():
-        return None
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if review.base is None or data.get("base_id") != review.base.id:
-        return None
-    return dict(data)
-
-
-def write_verification_sample(
-    review: ReviewSession, line_ids: list[str], author: str, design: dict[str, Any]
-) -> dict[str, Any]:
-    """Store a sample of base lines drawn by an evaluation script, for reviewers to
-    check by listening (evaluation of glossary hints, 2026-11-23).
-
-    Unlike the audit sample it is not random over the session: ``design`` records
-    how it was drawn (strata, seed, sizes) so the scoring can weight it. Written
-    once per base; a reviewer marks each line reviewed (✓) or unclear (can't tell).
-    """
-    if review.read_only:
-        raise ReviewError("this review is open read-only")
-    if review.base is None:
-        raise ReviewError("this session has no review base yet")
-    known = {x["id"] for x in review.base.lines}
-    unknown = [i for i in line_ids if i not in known]
-    if unknown:
-        raise ReviewError(f"{len(unknown)} line id(s) are not base lines of this review")
-    record = {
-        "schema_version": 1,
-        "base_id": review.base.id,
-        "size": len(line_ids),
-        "created_utc": iso_utc(review.clock.utc_now()),
-        "created_by": author,
-        "design": design,
-        "line_ids": list(line_ids),
-    }
-    write_new_file(
-        corrections_dir(review.vault) / VERIFY_FILE, (dumps(record) + "\n").encode("utf-8")
-    )
-    return record
 
 
 def effective_lines(review: ReviewSession, base_ids: list[str]) -> list[EffectiveLine]:

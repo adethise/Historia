@@ -24,7 +24,9 @@ from pathlib import Path
 from typing import Any
 
 from historia.evaluation.metrics import stock_hallucination, wer
+from historia.review.base import corrections_dir
 from historia.review.matching import fold, similarity, tokens
+from historia.review.session import ReviewSession
 from historia.review.suggestions import ordinary_phrase
 
 PROTOCOL = "hint-evaluation@2"
@@ -33,11 +35,23 @@ PROTOCOL = "hint-evaluation@2"
 SIMILARITY = 0.6
 MIN_LENGTH_RATIO = 0.6
 STRATA_SIZES = {"risky": 40, "other": 70, "control": 50}
+SAMPLE_FILE = "verification-sample.json"  # beside the review base, written once
+
+
+def load_sample(review: ReviewSession) -> dict[str, Any] | None:
+    """The listening sample recorded beside this review base, if there is one."""
+    path = corrections_dir(review.vault) / SAMPLE_FILE
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if review.base is None or data.get("base_id") != review.base.id:
+        return None
+    return dict(data)
 
 
 def run_texts(vault_root: Path, run_id: str, base_lines: list[dict[str, Any]]) -> dict[str, str]:
     """Base line id -> what a run heard in that line's span on its track (words are
-    assigned by the midpoint of their timestamps, as for alternative readings)."""
+    assigned by the midpoint of their timestamps)."""
     by_track: dict[str, list[tuple[int, str]]] = {}
     path = vault_root / "stt" / run_id / "segments.jsonl"
     for raw in path.read_text(encoding="utf-8").splitlines():
@@ -267,6 +281,7 @@ __all__ = [
     "Swap",
     "cases",
     "draw",
+    "load_sample",
     "methods",
     "names_in",
     "risky",

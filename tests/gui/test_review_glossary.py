@@ -165,47 +165,6 @@ def test_restored_backup_reports_and_keeps_the_glossary(
     assert Glossary(chronicle, services.clock, services.glossary_mirror_root).revision == 2
 
 
-def test_alternative_reading_is_used_only_on_click(qtbot, services, world) -> None:
-    from historia.core.clock import FakeClock
-    from historia.transcription.run import transcribe_session
-    from tests.support.review import ScriptedStt
-
-    chronicle, vault, _ = world
-    heard = [("Alice", "Seryn ouvre la porte du vaisseau"), *FIXTURE_SCRIPT[1:]]
-    texts = [t for name in ("Alice", "Bob", "Cat") for who, t in heard if who == name]
-    report = transcribe_session(
-        chronicle, vault.id, ScriptedStt(texts), FakeClock(), purpose="comparison"
-    )
-    w = _open(qtbot, services, chronicle)
-    page = w.review_page
-    first = page.model.rows[0]
-    assert first.text == "Sérine ouvre la porte du vaisseau"  # not applied by itself
-    page.filter_combo.setCurrentText("Alt readings")
-    assert [x.id for x in page.model.rows] == [first.id]
-    assert page.alt_box.isVisible() and "Seryn ouvre" in page.alt_label.text()
-    page.use_alt_reading()
-    assert page.review.line(first.id).text == "Seryn ouvre la porte du vaisseau"
-    origin = page.review.state.applied[-1]["origin"]
-    assert origin == {
-        "type": "suggestion",
-        "generator": "alt-reading@1",
-        "stt_run_id": report.run_id,
-    }
-    w.close()
-
-
-def test_comparison_checkbox_adds_the_flag(qtbot, services, world) -> None:
-    chronicle, vault, _ = world
-    w = MainWindow(services)
-    qtbot.addWidget(w)
-    w.open_chronicle(chronicle)
-    sp = w.sessions_page
-    assert "--glossary-hotwords" not in sp.transcribe_command(vault.id)
-    sp.compare_check.setChecked(True)
-    assert "--glossary-hotwords" in sp.transcribe_command(vault.id)
-    w.close()
-
-
 def test_lowercase_creature_name_is_offered_to_the_glossary(qtbot, services, tmp_path) -> None:
     """User example: "tetsuwirm" -> "tatzlwyrm" is a name though not capitalized."""
     chronicle, _ = scripted_session(tmp_path, [("Alice", "un tetsuwirm qui apparaît")])

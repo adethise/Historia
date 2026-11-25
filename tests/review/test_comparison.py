@@ -1,8 +1,8 @@
-"""Glossary comparison runs and alternative readings (ADR 0010).
+"""Comparison runs (ADR 0010): extra STT runs kept beside the transcript run.
 
-Guards: a glossary-guided run replacing the transcript or moving corrections, a
-run claiming more glossary effect than it had (hotword truncation), and a
-hypothesis entering the transcript without a reviewer's click.
+Guards: an extra run replacing the transcript or moving corrections, a run claiming
+more glossary effect than it had (hotword truncation), and a transcription hinted
+with names (it drops speech: docs/plans/phase-2-hint-evaluation.md).
 """
 
 import hashlib
@@ -10,7 +10,6 @@ from pathlib import Path
 
 from historia.core.clock import FakeClock
 from historia.review.session import ReviewSession
-from historia.review.suggestions import alt_readings, comparison_runs
 from historia.transcription.run import transcribe_session
 from historia.transcription.whisper import FasterWhisperStt
 from tests.support.fake_stt import EnergyStt
@@ -46,15 +45,6 @@ def test_comparison_run_never_replaces_the_transcript(tmp_path: Path) -> None:
     )
     with ReviewSession(vault, FakeClock()) as r:
         assert [(x.id, x.text, x.reviewed) for x in r.lines()] == before
-        assert [x["id"] for x in comparison_runs(r)] == [report.run_id]
-        alts = alt_readings(r, report.run_id)
-        first = r.lines()[0]
-        assert list(alts) == [first.id]  # only where the runs disagree
-        assert alts[first.id].text == "Seryn ouvre la porte du vaisseau"
-        assert first.text == "Sérine ouvre la porte du vaisseau"  # nothing applied
-        r.dismiss(alts[first.id].key, ME)
-    with ReviewSession(vault, FakeClock()) as r:
-        assert alt_readings(r, report.run_id) == {}  # dismissal survives restart
 
 
 def test_failed_comparison_run_keeps_the_session_transcribed(tmp_path: Path) -> None:
@@ -98,15 +88,18 @@ def test_hotword_truncation_and_prompt_scope_are_recorded() -> None:
     assert plain.describe()["guidance"] is None
 
 
-def test_explicit_hotword_list_makes_a_comparison_run_without_the_glossary(
-    tmp_path: Path, monkeypatch, capsys
-) -> None:
-    """Evaluation (2026-11-23): a run hinted with a short, explicit list of names.
-    Guard: the list must not touch the glossary (a copy shares its per-user mirror)."""
+def test_transcription_is_never_hinted(tmp_path: Path, monkeypatch) -> None:
+    """Checkpoint decision (2026-11-25): no setting passes names to a transcription,
+    even when the glossary has entries."""
+    import pytest
+
     from historia import cli
+    from historia.review.glossary import Glossary
     from historia.transcription import whisper
 
     chronicle, vault = scripted_session(tmp_path, SCRIPT)
+    glossary = Glossary(chronicle, FakeClock(), tmp_path / "mirror")
+    glossary.add_entry("Seryn", ME)
     seen: dict = {}
 
     def fake(**kw):
@@ -114,22 +107,9 @@ def test_explicit_hotword_list_makes_a_comparison_run_without_the_glossary(
         return ScriptedStt(_texts_by_track(SCRIPT))
 
     monkeypatch.setattr(whisper, "FasterWhisperStt", fake)
-    glossary_dir = chronicle.root / "glossary"
-    before = sorted(p.name for p in glossary_dir.glob("*")) if glossary_dir.exists() else []
     args = ["transcribe", "--chronicle", str(chronicle.root), "--session", vault.id]
-    code = cli.main([*args, "--hotwords", "Skorn, Vugim , Aube d'Or, Skorn"])
-    assert code == 0
-    assert seen["hotwords"] == "Skorn Vugim Aube d'Or"
-    assert seen["prompt_source"] == {"explicit_list": ["Skorn", "Vugim", "Aube d'Or"]}
-    assert "3 listed name(s) as hotwords" in capsys.readouterr().out
-    after = sorted(p.name for p in glossary_dir.glob("*")) if glossary_dir.exists() else []
-    assert after == before
-    with ReviewSession(vault, FakeClock(), write=False) as r:
-        runs = comparison_runs(r)
-    assert len(runs) == 1 and vault.read_manifest()["current_stt_run"] != runs[0]["id"]
-    try:
-        cli.main([*args, "--hotwords", "Skorn", "--glossary-hotwords"])
-    except SystemExit as e:
-        assert "not both" in str(e)
-    else:
-        raise AssertionError("both options were accepted")
+    assert cli.main(args) == 0
+    assert not {"hotwords", "initial_prompt"} & seen.keys()
+    for flag in (["--glossary-hotwords"], ["--hotwords", "Seryn"]):
+        with pytest.raises(SystemExit):
+            cli.main([*args, *flag])

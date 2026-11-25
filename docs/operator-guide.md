@@ -282,22 +282,14 @@ taught it are found in later sessions straight away.
 
 **Other filters** (**Show**):
 - **Bleed**: the same words on two microphones at once.
-- **Alt readings**: see below.
 - **Audit sample**: **Create audit sample** picks 100 random lines spread over
   speakers and the session. Reviewing them carefully (R) gives an honest measure
   of transcription quality, and reference text for `historia eval`.
-- **Verification sample** (◇): lines drawn by an evaluation script, when one
-  asks for listening (see `docs/plans/phase-2-hint-evaluation.md`). Listen to
-  each line, fix what was really said, then press **R**. If you can't tell, press
-  **U**. The top bar counts how many are checked.
 - **Corrected**, **Unclear**, **Excluded**.
 
-**Glossary comparison run (experimental).** On the Sessions tab, tick **Glossary
-comparison run** and transcribe a session again. The names in the glossary are
-given to Whisper as hints, in a separate run that never replaces the
-transcript. In Review, **Alt readings** lists the lines where it heard something
-different, with **Use this reading** or **Dismiss**. Whether this helps is not
-yet proven: use `historia eval` (section 11) to measure it on reviewed lines.
+**Names are never given to Whisper as hints.** Tests on a real session showed that
+hints make it lose speech (`docs/plans/phase-2-hint-evaluation.md`). Names are fixed
+here, in review.
 
 **Exporting.** **Export corrected transcript** writes `effective.md` and
 `effective.jsonl` next to the original `transcript.md`, which is never changed.
@@ -373,8 +365,6 @@ uv run historia verify --chronicle "D:\Campaigns\Thousands"
 uv run historia review status --chronicle "D:\Campaigns\Thousands" --session <id>
 uv run historia review export --chronicle "D:\Campaigns\Thousands" --session <id>
 uv run historia review history --chronicle "D:\Campaigns\Thousands" --session <id> --line <line id>
-uv run historia transcribe --chronicle "D:\Campaigns\Thousands" --session <id> --glossary-hotwords
-uv run historia transcribe --chronicle "D:\Campaigns\Thousands" --session <id> --hotwords "Skorn, Vugim"
 uv run historia eval baseline --chronicle "D:\Campaigns\Thousands" --session <id>
 uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --name plain
 uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --name hotwords --glossary-hotwords
@@ -383,9 +373,8 @@ uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --n
 `historia eval` measures transcription quality against the lines reviewers
 corrected or marked reviewed (and the audit sample). `baseline` scores the
 original run. `stt` decodes each of those lines again under a candidate setting.
-`--hotwords "Name, Name"` hints an explicit list instead of the glossary (the
-glossary is not read). Compare two `stt` runs made the same way, for example
-`plain` against
-`hotwords`: look at name precision and recall and at **damage** (how many lines a
+It re-decodes short clips, which is not how a real transcription works, so use it for
+comparisons only and never to choose hints (ADR 0013). Compare two `stt` runs made the
+same way, for example `plain` against `hotwords`: look at name precision and recall and at **damage** (how many lines a
 reviewer confirmed would change). Every result, failed runs included, is kept in
 `evaluation\runs.jsonl` inside the Chronicle.

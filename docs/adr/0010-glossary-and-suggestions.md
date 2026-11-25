@@ -1,7 +1,8 @@
 # 0010 — Campaign glossary, suggestions, and glossary use in STT
 
 - Status: Accepted (user approved the Phase 2 plan, 2026-11-22, adding the
-  durability requirement below)
+  durability requirement below). **Glossary use in STT, `alt-reading@1` and the
+  explicit hint lists are replaced by 0013.**
 - Date: 2026-11-22
 
 ## Context
@@ -220,6 +221,8 @@ lines would come back on the next open.
   come back as name candidates.
 - **Transcripts:** corrections it already made stay (the review overlay is
   separate). They are undone from the line's history.
+- **Restoring a backup:** a backup taken before the removal does not bring the
+  entry back, because the mirror restores the removal event.
 
 **Explicit hint lists and the checkpoint evaluation (amended 2026-11-23).**
 - **Explicit lists.** `historia transcribe --hotwords "A, B"` (and `historia eval
@@ -236,8 +239,6 @@ lines would come back on the next open.
   hinted run as suggestions, is decided by
   `docs/plans/phase-2-hint-evaluation.md`. That protocol uses whole-session runs,
   a stratified listening sample and rules fixed in advance.
-- **Restoring a backup:** a backup taken before the removal does not bring the
-  entry back, because the mirror restores the removal event.
 
 **No categories (amended 2026-11-22).** Entries no longer have a kind
 (character, place, creature…). Nothing used it: not suggestions, pre-ticking,

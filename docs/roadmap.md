@@ -51,13 +51,14 @@ Text-to-speech, screen capture/OCR/VTT observation, always-on recording,
 autonomous canon changes, player ranking. Revisit only from demonstrated need,
 with an ADR; any adoption becomes a new phase.
 
-### Current state (2026-11-22)
+### Current state (2026-11-25)
 
 Phase 1 is complete and merged into `main`. Its checkpoint was closed on the
 strength of a real 4½-hour, five-person session, instead of the scripted
 two-person gate test (evidence: `docs/plans/phase-1.md`, "Checkpoint outcome").
-Phase 2 is implemented on branch `phase-2` (plan: `docs/plans/phase-2.md`) and waits
-for its human checkpoint: reviewers correct the real sessions. See `CLAUDE.md`.
+Phase 2's human checkpoint is done: the real session was reviewed, and the
+evaluation it fed is closed (`docs/plans/phase-2.md`, "Checkpoint outcome"). Branch
+`phase-2` is not merged yet. See `CLAUDE.md`.
 
 ## 2. Phase overview
 
@@ -136,8 +137,8 @@ can hear the source behind any line and correct it without losing the original.
 - Campaign glossary that grows out of review, not as a separate admin task: when
   a reviewer corrects a name (Sérine → Seryn), the correction interface offers to
   add the corrected form to the glossary in the same action, keeping the misheard
-  form as a known variant. The glossary feeds STT retries and later skills, and
-  never rewrites raw output.
+  form as a known variant. The glossary feeds review suggestions and later skills, and
+  never rewrites raw output. (Hinting STT with it was measured and rejected, ADR 0013.)
 - Export and delete workflows that list every affected artifact before running
   (Chronicles already group sessions by campaign since Phase 1).
 - Optional SQLite index, rebuildable from files.

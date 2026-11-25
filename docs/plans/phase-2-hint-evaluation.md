@@ -1,10 +1,14 @@
 # Glossary hints: evaluation protocol (Phase 2 checkpoint)
 
-Status: fixed on 2026-11-23, **before** any result of the runs below was seen.
+Status: **closed on 2026-11-25** (see "Result and decision"). The protocol was fixed
+on 2026-11-23, **before** any result of the runs below was seen.
 Amended the same day, still before any result: a third run (C) with a longer
 list chosen by the user, and the names it brings into the score.
 Code: `src/historia/evaluation/hints.py` (rules and scores, tested in
-`tests/evaluation/test_hints.py`), `scripts/hint_evaluation.py` (draw and score).
+`tests/evaluation/test_hints.py`), `scripts/hint_evaluation.py` (recomputes the
+scores). The options that made the runs (`historia transcribe --hotwords` and
+`--glossary-hotwords`), the draw, and the Review tab's Verification sample filter
+were removed when the protocol closed. Commit 328fcf6 is the last one with them.
 
 ## Why this protocol
 
@@ -133,77 +137,135 @@ For each method, against the checked lines:
 Whatever wins is then confirmed on the next real session, which the glossary has
 not seen, before it becomes a default.
 
-## Observations after the runs (2026-11-23, before any listening score)
+## Observations on the runs (corrected on 2026-11-25)
 
-The hinted runs lost far more speech than expected: aligned against the original,
-13 % of words deleted (A), 25 % (B) and 38 % (C). The loss did not grow with the
-hint length (C's 50 tokens lost more than B's 120). It was debugged on the
-assumption of a bug, before any score was computed. Scripts and outputs stay
-outside the repository; no transcript text is quoted here.
+The hinted runs lost far more speech than expected. Aligned against the original,
+13 % of words were deleted (A), 25 % (B) and 38 % (C). This was debugged on the
+assumption of a bug. No transcript text is quoted here.
 
-**Historia drops nothing.**
-- The window rule was replayed from the raw responses of all five runs. The
-  replay matches `segments.jsonl` exactly.
-- Every discarded segment was decoded again by the next window. There are no gaps
-  between windows.
-- Language detection, settings and the hint text are as recorded. The hint
-  reaches the decoder intact.
+A first version of this section (commit 328fcf6) overstated the mechanism. It was
+re-measured with the decoder's untrimmed output on 20 windows drawn at random.
+"What was wrong" below lists the corrections.
 
-**faster-whisper skips nothing silently, and no length limit cuts the output.**
-- No chunk met the no-speech skip.
-- Prompt plus output stayed well under the token limit (at most 348 of 448).
+**Historia is not the cause.**
+- The window rule was replayed from the raw responses of all five runs. It matches
+  `segments.jsonl` exactly, every discarded segment is decoded again by the next
+  window, and there are no gaps between windows.
+- Replaying one window straight through faster-whisper gives C's saved tokens
+  exactly. The same audio gives 305 words with no hint, 304 with A, 119 with B and
+  57 with C.
+- In the 20 traced windows, no block was skipped by the no-speech rule, and no
+  output came near the token limit (longest 310 of 448 tokens, prompt included).
 
-**Where the speech goes.**
-- With voice detection, each decoding chunk is about 30 s of speech glued
-  together. One chunk can span several minutes of the track.
-- With a hint, many chunks come back without the paired timestamps that split a
-  chunk into segments. Whole session: O 40 of 685 chunks, A 80 of 676, B 364 of
-  722, C 294 of 666.
-- Such a chunk holds one short thing: a phrase, a stock credit, or a
-  continuation of the hint list itself. The decoder then moves on by the whole
-  chunk, the same rule as OpenAI's reference implementation. The rest of the
-  chunk's speech is never decoded.
-- The original words in those chunks have a median confidence of 0.99: clear
-  speech, not silence.
-- The printed list is one form of this failure, the most frequent in C (176
-  chunks in 124 mostly separate episodes). Credits dominate in B.
+**Where the speech goes.** Voice detection glues speech into blocks of up to 30 s.
+With a hint, some blocks come back as a subtitle credit, the hint list itself, or
+one short phrase. The decoder then moves on past the block, so the rest of its
+speech is never transcribed. On the 20 random windows (45 min of speech):
 
-**Reproduced outside Historia.**
-- One window replayed directly through faster-whisper gives C's saved tokens
-  exactly, twice.
-- The same audio and chunks give 305 words with no hint, 304 with A, 119 with B
-  and 57 with C.
-- A 123 s excerpt (one 30 s glued chunk) is enough to reproduce it.
-- Without voice detection, the same excerpt keeps its words with the hint. Gluing
-  is part of the amplification.
+| Run | Words (no hint: 7,383) | Blocks replaced this way | Speech in those blocks |
+|---|---|---|---|
+| A | 6,788 (−8 %) | 4 of 107 | 1.5 of 45 min |
+| B | 5,640 (−24 %) | 36 of 117 | 10.9 of 45 min |
+| C | 4,882 (−34 %) | 42 of 106 | 18.6 of 45 min |
 
-**Controlled variants** (5 windows, C's window boundaries, each run twice; words
-kept relative to no hint):
+- At the no-hint speech rate, replaced blocks account for practically all of C's
+  loss and about 90 % of B's.
+- They account for under half of A's. The rest of A's loss is in blocks that look
+  normal but hold about 4 % fewer words. Its cause was **not found**.
+- C prints its list in 31 blocks and B in 5; B more often writes credits (19
+  against 10) or a short phrase.
 
-| Hint | Words | Chunks without timestamps |
+**Why C loses more than B is not established.** C lost more than B in only 13 of
+the 20 random windows. A controlled comparison on 5 windows (3 of them picked
+*because* C failed there, so the percentages are not representative) showed that
+the form of the hint matters a lot:
+
+| Hint (words kept relative to no hint) | 5 windows |
+|---|---|
+| A (4 names) | 95 % |
+| C joined with commas | 91 % |
+| C mixed with ordinary French words | 75 % |
+| B (glossary) | 73 % |
+| C in three other orders | 63–71 % |
+| B restricted to C's names | 68 % |
+| C written as a sentence | 68 % |
+| C (16 names) | 67 % |
+| C without the four characters | 50 % |
+
+Hinted decodes are also not always reproducible: 6 of 55 differed on a rerun, when
+the decoder fell back to random sampling. None without a hint did.
+
+**What was wrong in the first version:**
+- It counted every block without paired timestamps as a failure (364 for B). The
+  count came from trimmed tokens, and most of B's such blocks are full
+  transcriptions without timestamps.
+- It said each such block holds "one short thing", and it implied that this
+  explained A as well.
+- It said the order of B and C has nothing to do with the list's composition. The
+  table above contradicts that.
+- It said the excerpt without voice detection "keeps its words". The word count
+  matched, but one stretch was an invented loop, so gluing as an amplifier is
+  plausible, not shown.
+- It attributed the decoder's advance rule to OpenAI's reference code, which was
+  not checked.
+
+## Result and decision (2026-11-25)
+
+**The listening review.** 155 of the 160 lines were scored (40 risky, 65 other, 50
+control). Two were marked "can't tell" and three were left unmarked; those three
+hold one name in NA's text, too few to change the result. One of the 155 marks
+dates from before the draw. The reviewer's text is final and was not adjusted.
+
+The reference holds 66 names in those lines. The session columns weight each stratum
+by its size. Rows O to NC are the methods of the protocol.
+
+| Method | Names right (of 66) | Wrong names | Session: right (of 593) | Session: wrong share of names written | Control-line WER | Lines with a fake credit |
+|---|---|---|---|---|---|---|
+| O (transcript as made) | 11 | 0 | 153 | 0 % | 6.7 % | 0 |
+| A (4 names) | 43 | 7 | 404 | 12.5 % | 20.2 % | 12 |
+| B (glossary) | 44 | 22 | 426 | 24.4 % | 23.6 % | 38 |
+| C (16 names) | 22 | 179 | 248 | 84.1 % | 47.8 % | 18 |
+| NA (names from A) | 37 | 2 | 351 | 2.7 % | 6.7 % | 0 |
+| NB (names from B) | 45 | 8 | 437 | 8.3 % | 6.7 % | 0 |
+| NC (names from C) | 23 | 34 | 247 | 40.4 % | 6.7 % | 0 |
+| P (control, no hint) | 11 | 0 | 153 | 0 % | 6.7 % | 0 |
+
+**Decision, by the fixed rule: rule 3, nothing changes.**
+- Rule 1: A and C fail on control-line word errors and on fake credits.
+- Rule 2: NA, NB and NC are all above 2 % wrong names.
+- **Historia's transcription is never hinted with names.** Names are fixed in
+  review, with the glossary, the name cards and bulk correction (ADR 0013).
+
+**How firm this is.**
+- A and C hinting the transcription: firm, on every test.
+- NB and NC: firm, far above the limit.
+- **NA is close.** It wrote two wrong names among 39, and the limit would have been
+  met with one. Both are the same substitution: Skorn written over the same
+  two-word French phrase, which the reviewer listened to and left. The sample is
+  too small to settle a 2 % limit (two of 39 is compatible with up to about 15 %).
+  The rule was fixed in advance, so it decides. The result means "not shown to be
+  safe", not "shown to be unsafe".
+
+**What the chosen method achieves** (measured afterwards, not part of the rule). On
+the same lines, the transcript as corrected *before* the listening review (name
+cards and manual fixes) had 45 of 66 names right and none wrong: session estimate
+460 of 593 (78 %), against 153 (26 %) for the raw transcript.
+- The reviewer started from that text, so it is favoured.
+- All 21 names the listening added had been heard as ordinary French words, mostly
+  for Skorn and Vugim. Name cards look for unusual spellings, so they cannot show
+  these: finding them takes listening, or a suggestion from another source.
+- Taking A's names as ticked suggestions on top would have added 9 names and 2
+  wrong ones in the sample (estimate: 44 right, 10 wrong in the session).
+
+## Alternatives, and what would reopen them
+
+| Alternative | Why not now | What would reopen it |
 |---|---|---|
-| none | 100 % | 2 / 26 |
-| A (4 names) | 95 % | 2 / 26 |
-| B (glossary) | 73 % | 12 / 27 |
-| C (16 names) | 67 % | 13 / 26 |
-| C shuffled (3 orders) | 63–71 % | 9–13 / 26 |
-| C joined with commas | 91 % | 4 / 26 |
-| C mixed with ordinary French words | 75 % | 12 / 27 |
-| C without the four characters | 50 % | 17 / 26 |
-| B restricted to C's names | 68 % | 12 / 26 |
-| C written as a sentence (extra) | 68 % | 12 / 26 |
-
-- **Order:** reordering the same 16 names moves the result as much as switching
-  between B and C. The whole-session order (C worse than B) is therefore not a
-  property of list length or composition, but of which chunks happen to flip.
-- **Mixing in ordinary words or writing a sentence does not help.** Commas helped
-  on these 5 windows. That is a new question, not something the protocol tests.
-- **Reproducibility:** hinted decodes that fall back to sampling (temperature > 0)
-  are not exactly reproducible. 6 of 55 hinted window decodes differed on rerun;
-  none without a hint did.
-
-**Consequences for this protocol.**
-- The runs are valid measurements of hinted transcription; none is discarded.
-- The decision rule is unchanged. Direct hinting already fails it (fake credits).
-- "Taking names" (NA, NB, NC) can only take names from the speech a hinted run
-  still transcribed. The listening sample measures that as planned.
+| Hint the transcription with a short list (A) | Loses 8–13 % of words, writes fake credits; rule 1 fails | A different model or engine whose hints do not drop speech |
+| Hint with the glossary or a long list (B, C) | Loses 24–38 % of words | Same |
+| Names from a hinted run, ticked line by line (NA) | 2.7 % wrong, limit 2 %; costs an extra 16-minute run and a new review surface | A new, larger listening sample drawn on a session the glossary has not seen, with the rule fixed in advance |
+| Names from B or C (NB, NC) | 8 % and 40 % wrong | Same |
+| Hint formatting (commas) | Seen on 5 chosen windows only, untested elsewhere | Its own protocol; it would also have to keep NA's accuracy |
+| Another model (large-v3-turbo) | **Not run**: needs a 1.6 GB download that was not approved | Approve the download, then compare whole-session runs scored on the checked lines |
+| `initial_prompt` | Reaches only the first 30 s of each window | A faster-whisper change in prompt handling |
+| Re-decoding short spans around unsure names | Clips are not representative of real transcription (unhinted WER rose from 8.5 % to 18.8 %) | A method that keeps the surrounding conversation |

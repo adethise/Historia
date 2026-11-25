@@ -233,11 +233,6 @@ class ProgressPrinter:
         return stage
 
 
-def hotword_list(text: str) -> list[str]:
-    """ "Skorn, Vugim , Aube d'Or" -> ["Skorn", "Vugim", "Aube d'Or"] (order kept, no repeats)."""
-    return list(dict.fromkeys(t.strip() for t in text.split(",") if t.strip()))
-
-
 def cmd_transcribe(args: argparse.Namespace) -> int:
     from historia.transcription.run import TranscriptionError, transcribe_session
     from historia.transcription.whisper import FasterWhisperStt, SttDeviceError
@@ -246,38 +241,10 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         chronicle = Chronicle.open(Path(args.chronicle))
     except ChronicleError as e:
         raise SystemExit(str(e)) from e
-    hotwords = source = None
-    purpose = "transcript"
-    if args.hotwords and args.glossary_hotwords:
-        raise SystemExit("Use either --hotwords or --glossary-hotwords, not both.")
-    if args.hotwords:
-        # Opt-in comparison run with an explicit list (evaluation, ADR 0010): the
-        # glossary is not read or changed, and the list is recorded with the run.
-        terms = hotword_list(args.hotwords)
-        if not terms:
-            raise SystemExit("--hotwords is empty.")
-        hotwords = " ".join(terms)
-        source = {"explicit_list": terms}
-        purpose = "comparison"
-    elif args.glossary_hotwords:
-        # Opt-in comparison run (ADR 0010): a separate run with the glossary as
-        # hotwords; it never replaces the transcript run and is shown in review as
-        # alternative readings.
-        from historia.review.glossary import Glossary
-
-        glossary = Glossary(chronicle, SystemClock())
-        terms = glossary.hotword_terms()
-        if not terms:
-            say("The glossary is empty: there is nothing to compare.")
-            return 1
-        hotwords = " ".join(terms)
-        source = {"glossary_revision": glossary.revision, "chronicle_id": chronicle.id}
-        purpose = "comparison"
     if args.session:
         targets = list(dict.fromkeys(args.session))
     else:
-        pending = {"transcribed"} if purpose == "comparison" else TRANSCRIBE_PENDING
-        targets = [s.id for s in chronicle.list_sessions() if s.state in pending]
+        targets = [s.id for s in chronicle.list_sessions() if s.state in TRANSCRIBE_PENDING]
         if not targets:
             say("No sessions waiting for transcription.")
             return 0
@@ -286,22 +253,10 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
             model=args.model,
             device=args.device,
             language=args.language,
-            hotwords=hotwords,
-            prompt_source=source,
         )
     except SttDeviceError as e:
         say(f"ERROR: {e}")
         return 3
-    if purpose == "comparison":
-        what = (
-            f"{len(hotword_list(args.hotwords))} listed name(s)"
-            if args.hotwords
-            else f"{len(hotwords.split())} glossary word(s)"
-        )
-        say(
-            f"Comparison run with {what} as hotwords "
-            "(experimental; the transcript run is not replaced)."
-        )
     device = getattr(stt, "device", "")
     where = {"cuda": "the NVIDIA GPU", "cpu": "the CPU"}.get(device, device or "?")
     say(f"Speech-to-text: {getattr(stt, 'model_name', 'model')} on {where} (local; no upload).")
@@ -322,7 +277,7 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         started = _time.monotonic()
         try:
             report = transcribe_session(
-                chronicle, sid, stt, SystemClock(), progress=ProgressPrinter(stt), purpose=purpose
+                chronicle, sid, stt, SystemClock(), progress=ProgressPrinter(stt)
             )
         except TranscriptionError as e:
             say(f"   skipped: {e}")
@@ -335,13 +290,6 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         speed = f", {report.speed_x:.1f}x real time" if report.speed_x else ""
         if report.status == "completed":
             say(f"   done: {report.segments} segment(s) in {took}{speed}, run {report.run_id}")
-            guidance = (stt.describe().get("guidance") or {}).get("hotwords")
-            if guidance:
-                cut = " (TRUNCATED by faster-whisper)" if guidance.get("truncated") else ""
-                say(
-                    f"   hotwords: {guidance.get('tokens')} of {guidance.get('token_limit')} "
-                    f"tokens used{cut}"
-                )
             if report.transcript_dir:
                 say(f"   transcript: {Path(report.transcript_dir) / 'transcript.md'}")
             if report.export_error:
@@ -565,15 +513,9 @@ def cmd_eval(args: argparse.Namespace) -> int:
         else:
             from historia.transcription.whisper import FasterWhisperStt, SttDeviceError
 
-            if args.hotwords and (args.glossary_hotwords or args.glossary_prompt):
-                raise SystemExit("Use either --hotwords or the glossary options, not both.")
             hotwords = " ".join(glossary.hotword_terms()) if args.glossary_hotwords else None
             prompt = ", ".join(glossary.hotword_terms()) if args.glossary_prompt else None
             source = {"glossary_revision": glossary.revision} if hotwords or prompt else None
-            if args.hotwords:
-                terms = hotword_list(args.hotwords)
-                hotwords = " ".join(terms) or None
-                source = {"explicit_list": terms}
             try:
                 stt = FasterWhisperStt(
                     model=args.model,
@@ -643,18 +585,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="auto/cuda require an NVIDIA GPU (error otherwise); cpu is very slow",
     )
     tr.add_argument("--language", help="e.g. en, fr (default: detect)")
-    tr.add_argument(
-        "--glossary-hotwords",
-        action="store_true",
-        help="experimental: an extra comparison run with the glossary as hotwords "
-        "(never replaces the transcript; shown as alternative readings in review)",
-    )
-    tr.add_argument(
-        "--hotwords",
-        metavar="NAMES",
-        help="experimental: like --glossary-hotwords, with an explicit comma-separated list "
-        '("Skorn, Vugim, Aube d\'Or"); the glossary is not read',
-    )
     tr.set_defaults(func=cmd_transcribe)
 
     ex = sub.add_parser("export", help="rebuild a session's transcript.md and segments.jsonl")
@@ -684,7 +614,6 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument(
         "--glossary-prompt", action="store_true", help="pass glossary names as initial_prompt"
     )
-    ev.add_argument("--hotwords", metavar="NAMES", help="explicit comma-separated hotword list")
     ev.add_argument("--context-s", type=float, default=20.0, help="audio around each line (max 30)")
     ev.add_argument("--limit", type=int, help="score only the first N reference lines")
     ev.set_defaults(func=cmd_eval)

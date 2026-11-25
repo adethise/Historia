@@ -166,10 +166,9 @@ def transcribe_session(
     progress: Progress | None = None,
     purpose: str = "transcript",
 ) -> RunReport:
-    """``purpose="comparison"`` (Phase 2, ADR 0010): an extra run, e.g. with glossary
-    hotwords, kept beside the session's transcript run. It never becomes the
-    current run and never re-exports the transcript; review shows where it
-    disagrees as alternative readings."""
+    """``purpose="comparison"`` (evaluation only, ADR 0010 and 0013): an extra run kept
+    beside the session's transcript run. It never becomes the current run and never
+    re-exports the transcript. Neither the window nor the command line makes one."""
     if purpose not in ("transcript", "comparison"):
         raise ValueError(f"unknown run purpose {purpose!r}")
     vault = SessionVault(chronicle.sessions_dir / session_id)

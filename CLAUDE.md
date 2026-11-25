@@ -23,13 +23,13 @@ whole roadmap at once.
 - `docs/plans/` — one implementation plan per phase (created by the agent that
   starts the phase).
 
-## Project state (2026-11-22)
+## Project state (2026-11-25)
 
 Phase 1 is complete and merged into `main` (plan: `docs/plans/phase-1.md`). The
 user closed its checkpoint on the strength of the first real session instead of
 the scripted two-person gate test. The evidence for each exit gate is in the
-plan's "Checkpoint outcome". Phase 2 is implemented on branch `phase-2` and waits
-for its human checkpoint (reviewers correct the real sessions).
+plan's "Checkpoint outcome". Phase 2 is implemented on branch `phase-2` and its
+human checkpoint is done (see "Phase 2 status"); it is not merged yet.
 
 - Stack: uv + Python 3.12 (ADR 0002); Node sidecar for Discord voice receive with
   DAVE (`sidecar/`, ADR 0003); Ogg Opus pass-through, 30 s chunks, shared timeline
@@ -63,27 +63,28 @@ for its human checkpoint (reviewers correct the real sessions).
   - Names are often misheard *confidently*; Phase 2 handles them with name cards,
     the glossary, and reviewed bulk correction.
 
-## Phase 2 status (branch `phase-2`, 2026-11-22)
+## Phase 2 status (branch `phase-2`, 2026-11-25)
 
 - Design study: `docs/plans/phase-2-design.md`. Plan (approved) and
   per-increment status: `docs/plans/phase-2.md`. Decisions: ADRs 0009 (review
-  overlay), 0010 (glossary and suggestions), 0011 (playback).
+  overlay), 0010 (glossary and suggestions), 0011 (playback), 0013 (no hints).
 - Increments 1–13 are implemented and tested. After the user's first look at the
   real session, the review was refocused (plan: "Revision after the first real
   review"): transcript lines follow sentences (ADR 0012), and the review is a
   pass on proper nouns, led by "Check names" (unknown words from wordfreq,
   two-word mishearings, ADR 0010 amendment). Proofreading every line is not the
   goal.
-- The human checkpoint is next: reviewers check the names in the real Phase 1
-  session(s), create and review the audit sample, then run `historia eval` to
-  decide whether glossary hotwords (or another model) become a default (ADR
-  0010's open question).
+- The human checkpoint is done (2026-11-25): evidence and open items are in
+  `docs/plans/phase-2.md`, "Checkpoint outcome". Transcription is never hinted with
+  names (ADR 0013): hinted runs lose 13–38 % of words. Do not re-add hints without a
+  new protocol. Names heard as ordinary words are the main name error
+  left.
+- Still open: the real Chronicle has no corrected export yet, and 3 name cards.
 - The corrected (effective) transcript is the reference for Phase 3+.
 - Glossary knowledge survives restoring an earlier backup (per-user mirror,
   union reconcile on open).
-- Glossary use inside STT stays opt-in and measured: `initial_prompt` only
-  reaches the first 30 s of each window under our settings, and `hotwords` is
-  truncated at 223 tokens (about 100 names).
+- The evaluation (method, scores, rejected alternatives) is in
+  `docs/plans/phase-2-hint-evaluation.md`.
 
 ## Current phase: Phase 2 — review and correction
 
@@ -92,8 +93,8 @@ behind any transcript line and correct text, speaker, time bounds, and names in
 an append-only overlay that never rewrites raw audio or raw STT output. Name
 corrections grow the campaign glossary.
 
-The phase ends at its human checkpoint: reviewers correct the real Phase 1
-sessions.
+The phase's human checkpoint (reviewers correct the real Phase 1 sessions) is done;
+merging into `main` is left. Phase 3 has not started.
 
 Everything built in Phase 1 stays binding: the consent rules, the evidence vault,
 and recording that never depends on STT, an LLM, the GUI, or network access

@@ -6,10 +6,12 @@ on anything but the recorded seed and the reviewers' checks.
 """
 
 from historia.evaluation.hints import (
+    SAMPLE_FILE,
     Gold,
     LineCase,
     cases,
     draw,
+    load_sample,
     methods,
     names_in,
     risky,
@@ -102,3 +104,23 @@ def test_scores_count_only_checked_lines_and_weight_by_stratum():
     assert s["methods"]["NB"]["session_estimate"] == {"names_right": 5, "names_wrong": 5}
     assert s["methods"]["O"]["strata"]["risky"]["names_right"] == 0
     assert s["methods"]["O"]["strata"]["control"]["wer"] == 0.0
+
+
+def test_the_recorded_sample_is_read_only_for_its_own_review_base(tmp_path) -> None:
+    import json
+
+    from historia.core.clock import FakeClock
+    from historia.review.base import corrections_dir
+    from historia.review.session import ReviewSession
+    from tests.support.review import FIXTURE_SCRIPT, scripted_session
+
+    _, vault = scripted_session(tmp_path, FIXTURE_SCRIPT)
+    with ReviewSession(vault, FakeClock()) as r:
+        r.ensure_base("Ana")
+        assert load_sample(r) is None
+        path = corrections_dir(vault) / SAMPLE_FILE
+        record = {"base_id": r.base.id, "line_ids": [r.lines()[0].id], "design": {}}
+        path.write_text(json.dumps(record), encoding="utf-8")
+        assert load_sample(r) == record
+        path.write_text(json.dumps(record | {"base_id": "other"}), encoding="utf-8")
+        assert load_sample(r) is None
