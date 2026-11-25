@@ -383,9 +383,9 @@ tagging.
 
 | Exit criterion | Evidence |
 |---|---|
-| Real sessions corrected for names and speakers | 450 of 4,036 lines corrected (500 text corrections: 375 from name cards, 125 by hand), 2 excluded, 9 marked unclear. **No speaker was changed**, so that path is only covered by tests. 3 name cards are still open. |
-| Re-exports reflect the corrections | Checked on a copy: all 4,034 exported lines match the review at revision 888. **The real Chronicle has no corrected export yet** (Export corrected transcript has not been used there). |
-| Raw segments intact and linked | Every exported line links to its raw source; `segments.jsonl` and `transcript.md` are unchanged by the export; `historia verify` passes. |
+| Real sessions corrected for names and speakers | 439 of 4,036 lines have corrected text (500 text corrections in the journal: 375 from name cards, 125 by hand), 9 more are only marked unclear and 2 only excluded (450 lines changed in all). **No speaker was changed**, so that path is only covered by tests. 3 name cards are still open. |
+| Re-exports reflect the corrections | Exported in the real Chronicle at revision 888 (2026-11-25): all 4,034 exported lines match the review, and only the three `effective.*` files were added. Its "lines corrected" count (448) includes the 9 lines only marked unclear. The export is a projection: export again after any further correction. |
+| Raw segments intact and linked | Every exported line links to its raw source; every file that existed before the export is unchanged (checksums); `historia verify` passes. |
 | Glossary built from the correction flow | 40 live entries. All 135 recorded variants have an origin: 127 from name cards, 8 from line corrections. |
 | Glossary survives a restored backup and is reused | Automated tests only; not exercised on the real Chronicle. |
 

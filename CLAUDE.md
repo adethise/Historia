@@ -79,7 +79,8 @@ human checkpoint is done (see "Phase 2 status"); it is not merged yet.
   names (ADR 0013): hinted runs lose 13–38 % of words. Do not re-add hints without a
   new protocol. Names heard as ordinary words are the main name error
   left.
-- Still open: the real Chronicle has no corrected export yet, and 3 name cards.
+- The real Chronicle has a corrected export at revision 888 (export again after
+  further corrections). Still open: 3 name cards.
 - The corrected (effective) transcript is the reference for Phase 3+.
 - Glossary knowledge survives restoring an earlier backup (per-user mirror,
   union reconcile on open).
