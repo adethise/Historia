@@ -5,16 +5,19 @@
   purpose: people agreed to text going to Anthropic, not to whatever a variable points at.
 - Structured output is requested, but the caller still validates it.
 - One model per call: no server-side fallback to another model.
+- The SDK is imported on first use: it takes seconds, and the window only needs the names
+  and prices below.
 """
 
 from __future__ import annotations
 
-from typing import Any
-
-import anthropic
+from typing import TYPE_CHECKING, Any
 
 from historia.redaction import redact
 from historia.skills.provider import ModelRequest, ModelResponse, ProviderError, Usage
+
+if TYPE_CHECKING:
+    import anthropic
 
 ENDPOINT = "https://api.anthropic.com"
 DEFAULT_MODEL = "claude-opus-5-5"
@@ -76,6 +79,8 @@ class AnthropicProvider:
     ) -> None:
         if not api_key.strip():
             raise ProviderError("setup", "no Anthropic API key is stored")
+        import anthropic
+
         kw: dict[str, Any] = {} if http_client is None else {"http_client": http_client}
         try:
             self._client = anthropic.Anthropic(
@@ -90,6 +95,8 @@ class AnthropicProvider:
             raise ProviderError("setup", f"cannot set up the Anthropic client: {_name(e)}") from e
 
     def describe(self) -> dict[str, Any]:
+        import anthropic
+
         return {
             "provider": self.name,
             "endpoint": ENDPOINT,
@@ -98,6 +105,8 @@ class AnthropicProvider:
         }
 
     def complete(self, request: ModelRequest) -> ModelResponse:
+        import anthropic
+
         try:
             with self._client.messages.stream(
                 model=request.model,

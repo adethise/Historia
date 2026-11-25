@@ -34,12 +34,17 @@ def tokens() -> TokenBox:
 
 
 @pytest.fixture
+def api_keys() -> TokenBox:
+    return TokenBox(None)
+
+
+@pytest.fixture
 def dialogs() -> dict:
     return {"confirm": True, "notes": [], "text": None, "folder": None, "prompts": []}
 
 
 @pytest.fixture
-def services(tmp_path: Path, tokens: TokenBox, dialogs: dict) -> AppServices:
+def services(tmp_path: Path, tokens: TokenBox, api_keys: TokenBox, dialogs: dict) -> AppServices:
     def factory() -> DiscordService:
         return DiscordService(
             command=[sys.executable, "-u", str(SUPPORT / "fake_sidecar.py"), "normal"]
@@ -58,11 +63,15 @@ def services(tmp_path: Path, tokens: TokenBox, dialogs: dict) -> AppServices:
         get_token=tokens.get,
         set_token=tokens.set,
         clear_token=tokens.clear,
+        get_api_key=api_keys.get,
+        set_api_key=api_keys.set,
+        clear_api_key=api_keys.clear,
         settings=store,
         worker_command=lambda: [sys.executable, str(SUPPORT / "fake_worker.py")],
         confirm=lambda parent, title, text: dialogs["confirm"],
         notify=lambda parent, title, text: dialogs["notes"].append((title, text)),
         ask_text=ask_text,
+        ask_secret=ask_text,
         ask_folder=lambda parent, title: dialogs["folder"],
         ask_open_file=lambda parent, title: dialogs.get("file"),
         glossary_mirror_root=tmp_path / "appdata" / "glossaries",  # never the real APPDATA

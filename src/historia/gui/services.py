@@ -9,7 +9,14 @@ from pathlib import Path
 
 from historia.capture.discord import DiscordService
 from historia.core.clock import Clock, SystemClock
-from historia.secrets_store import clear_token, get_token, set_token
+from historia.secrets_store import (
+    clear_api_key,
+    clear_token,
+    get_api_key,
+    get_token,
+    set_api_key,
+    set_token,
+)
 from historia.settings import SettingsStore
 
 
@@ -30,6 +37,9 @@ class AppServices:
     get_token: Callable[[], str | None] = get_token
     set_token: Callable[[str], None] = set_token
     clear_token: Callable[[], None] = clear_token
+    get_api_key: Callable[[], str | None] = get_api_key
+    set_api_key: Callable[[str], None] = set_api_key
+    clear_api_key: Callable[[], None] = clear_api_key
     settings: SettingsStore = field(default_factory=SettingsStore)
     clock: Clock = field(default_factory=SystemClock)
     #: argv prefix for the transcription worker process (``historia`` CLI).
@@ -42,6 +52,7 @@ class AppServices:
     confirm: Callable[[object, str, str], bool] | None = None
     notify: Callable[[object, str, str], None] | None = None
     ask_text: Callable[[object, str, str], str | None] | None = None
+    ask_secret: Callable[[object, str, str], str | None] | None = None
     ask_folder: Callable[[object, str], str | None] | None = None
     ask_open_file: Callable[[object, str], str | None] | None = None
 
@@ -70,6 +81,16 @@ def ui_ask_text(services: AppServices, parent: object, title: str, label: str) -
     from PySide6.QtWidgets import QInputDialog
 
     text, ok = QInputDialog.getText(parent, title, label)  # type: ignore[arg-type]
+    return text if ok else None
+
+
+def ui_ask_secret(services: AppServices, parent: object, title: str, label: str) -> str | None:
+    """Like ``ui_ask_text`` with the input hidden."""
+    if services.ask_secret is not None:
+        return services.ask_secret(parent, title, label)
+    from PySide6.QtWidgets import QInputDialog, QLineEdit
+
+    text, ok = QInputDialog.getText(parent, title, label, QLineEdit.EchoMode.Password)  # type: ignore[arg-type]
     return text if ok else None
 
 

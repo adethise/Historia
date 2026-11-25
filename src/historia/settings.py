@@ -33,6 +33,9 @@ class Settings:
     chronicles_root: str = ""
     #: Author recorded on review corrections (Phase 2). A name, not an account.
     reviewer_name: str = ""
+    #: Language model for classification (Phase 3). The key is in Credential Manager.
+    llm_model: str = "claude-opus-5-5"
+    llm_effort: str = "medium"
 
     def remember_chronicle(self, path: Path) -> None:
         p = str(path)

@@ -182,6 +182,8 @@ class LabelReview:
         self.review = review
         self.clock = clock
         self.path = corrections_dir(review.vault) / LABELS_FILE
+        #: A run shown without taking effect (a pilot). Nothing can be written meanwhile.
+        self.previewing: str | None = None
         self.reload()
 
     # -- loading ------------------------------------------------------------------------
@@ -214,11 +216,18 @@ class LabelReview:
     @property
     def run(self) -> dict[str, Any] | None:
         """The run whose labels are in effect."""
+        if self.previewing is not None:
+            return next((m for m in self.runs if m["id"] == self.previewing), None)
         usable = self.usable_runs()
         chosen = next((m for m in usable if m["id"] == self.state.chosen_run), None)
         if chosen is not None:  # a chosen run that was deleted leaves the newest
             return chosen
         return next((m for m in reversed(usable) if m["status"] == "completed"), None)
+
+    def preview(self, run_id: str | None) -> None:
+        """Show a run's own labels, human ones hidden, without any effect."""
+        self.previewing = run_id
+        self._load_run()
 
     def _load_run(self) -> None:
         self.model: dict[str, ModelLabel] = {}
@@ -252,7 +261,7 @@ class LabelReview:
 
     def label(self, line: EffectiveLine) -> LineLabel:
         model = self.model.get(line.id)
-        human = self.state.human.get(line.id)
+        human = self.state.human.get(line.id) if self.previewing is None else None
         if human is not None:
             sets = tuple(LabelSet.from_dict(s) for s in human["sets"])
             origin, sha = human["origin"], human["text_sha256"]
@@ -469,7 +478,9 @@ class LabelReview:
         """Check every event, then append each. Returns the batch id (None: no change)."""
         if not events:
             return None
-        if self.review.read_only:
+        if self.previewing is not None:
+            raise ReviewError("this is a preview; choose a classification to edit")
+        if not self.review.writable:
             raise ReviewError("this review is open read-only")
         if self.review.base is None:
             raise ReviewError("classify the session first")
@@ -619,6 +630,8 @@ def label_records(labels: LabelReview) -> list[dict[str, Any]]:
 
 def export_labels(labels: LabelReview, clock: Clock) -> Path:
     """Write ``transcript/labels.{jsonl,json}`` (rebuildable)."""
+    if labels.previewing is not None:
+        raise ReviewError("a preview cannot be exported")
     records = label_records(labels)
     out = labels.review.vault.root / "transcript"
     out.mkdir(exist_ok=True)

@@ -114,6 +114,11 @@ class ReviewSession:
     # -- reading -----------------------------------------------------------------------
 
     @property
+    def writable(self) -> bool:
+        """Open for writing and still holding the review lock."""
+        return not self.read_only and self._lock is not None
+
+    @property
     def revision(self) -> int:
         return self.state.revision
 
