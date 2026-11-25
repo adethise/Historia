@@ -1,8 +1,8 @@
 """Anthropic adapter for the model-provider port (ADR 0015).
 
 - The key is passed in explicitly (so the SDK consults no other credential) and is only
-  ever sent to the Anthropic endpoint below. ``ANTHROPIC_BASE_URL`` is ignored on purpose: people agreed to text
-  going to Anthropic, not to whatever a variable points at.
+  ever sent to the Anthropic endpoint below. ``ANTHROPIC_BASE_URL`` is ignored on
+  purpose: people agreed to text going to Anthropic, not to whatever a variable points at.
 - Structured output is requested, but the caller still validates it.
 - One model per call: no server-side fallback to another model.
 """
@@ -147,16 +147,20 @@ class AnthropicProvider:
         )
 
     def cost_usd(self, model: str, usage: Usage) -> float | None:
-        price = PRICES.get(model)
-        if price is None:
-            return None
-        counts = (
-            usage.input_tokens,
-            usage.output_tokens,
-            usage.cache_read_tokens,
-            usage.cache_write_tokens,
-        )
-        return sum(n * p for n, p in zip(counts, price, strict=True)) / 1e6
+        return cost_usd(model, usage)
+
+
+def cost_usd(model: str, usage: Usage) -> float | None:
+    price = PRICES.get(model)
+    if price is None:
+        return None
+    counts = (
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.cache_read_tokens,
+        usage.cache_write_tokens,
+    )
+    return sum(n * p for n, p in zip(counts, price, strict=True)) / 1e6
 
 
 def _name(e: Exception) -> str:

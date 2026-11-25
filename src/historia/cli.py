@@ -567,6 +567,97 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0 if result.get("status", "ok") != "failed" else 1
 
 
+def cmd_classify(args: argparse.Namespace) -> int:
+    """Label a session's transcript with a language model (Phase 3, ADR 0014, 0015).
+
+    Sends transcript text of the people who agreed to the model provider. Agreements and
+    the table's roles are recorded in the Discourse tab."""
+    from historia.review.glossary import Glossary
+    from historia.skills import anthropic_provider as ap
+    from historia.skills.classify.labels import export_session_labels
+    from historia.skills.classify.run import (
+        ClassifyError,
+        RunOptions,
+        RunProgress,
+        classify_session,
+        estimate,
+        prepare,
+    )
+    from historia.skills.provider import ProviderError
+
+    try:
+        chronicle = Chronicle.open(Path(args.chronicle))
+        vault = chronicle.open_session_vault(args.session)
+    except (ChronicleError, FileNotFoundError) as e:
+        raise SystemExit(str(e)) from e
+    clock = SystemClock()
+    glossary = Glossary(chronicle, clock)
+    options = RunOptions(
+        model=args.model,
+        effort=args.effort,
+        workers=args.workers,
+        max_cost_usd=args.max_cost,
+        pilot=tuple(args.pilot or ()),
+    )
+
+    def money(cost: float | None) -> str:
+        return "cost unknown" if cost is None else f"${cost:.2f}"
+
+    try:
+        if args.estimate:
+            prepared = prepare(
+                chronicle,
+                vault,
+                clock,
+                ap.AnthropicProvider.name,
+                options.windows,
+                glossary=glossary,
+                author=args.by,
+            )
+            usage = estimate(prepared, options.pilot)
+            say(
+                f"estimate: {len(options.pilot) or len(prepared.windows)} window(s), "
+                f"about {usage.output_tokens:,} output tokens, "
+                f"about {money(ap.cost_usd(args.model, usage))} (nothing was sent)"
+            )
+            return 0
+        provider = ap.AnthropicProvider(get_api_key() or "")
+
+        def progress(p: RunProgress) -> None:
+            failed = f", {p.failed} failed" if p.failed else ""
+            say(
+                f"progress: {100 * p.fraction:.1f}% | {p.done}/{p.total} windows{failed}, "
+                f"{money(p.cost_usd)}"
+            )
+
+        say(f"Sending transcript text to {provider.name} ({args.model}). No audio is sent.")
+        report = classify_session(
+            chronicle,
+            vault.id,
+            provider,
+            clock,
+            options,
+            author=args.by,
+            glossary=glossary,
+            resume=args.resume,
+            progress=progress,
+        )
+    except (ClassifyError, ProviderError) as e:
+        say(f"ERROR: {e}")
+        return 3
+    say(
+        f"{report.status}: {report.lines} line(s) in {report.done}/{report.windows} window(s), "
+        f"{report.withheld} withheld, {money(report.cost_usd)}, run {report.run_id}"
+    )
+    if report.error:
+        say(f"WARNING: {report.error}")
+    if report.status == "completed" and not options.pilot:
+        path = export_session_labels(vault, clock)
+        if path is not None:
+            say(f"labels: {path}")
+    return 0 if report.status == "completed" else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="historia", description="Consent-driven TTRPG recorder")
     p.add_argument("-v", "--verbose", action="store_true", help="log to stderr")
@@ -623,6 +714,21 @@ def build_parser() -> argparse.ArgumentParser:
     rv.add_argument("--session", required=True)
     rv.add_argument("--line", help="line id (history)")
     rv.set_defaults(func=cmd_review)
+
+    cl = sub.add_parser("classify", help="label the transcript with a language model (cloud)")
+    cl.add_argument("--chronicle", required=True)
+    cl.add_argument("--session", required=True)
+    cl.add_argument("--by", required=True, help="your name, recorded with the run")
+    cl.add_argument("--model", default="claude-opus-5-5")
+    cl.add_argument("--effort", default="medium", help="low, medium, high, xhigh, max")
+    cl.add_argument("--workers", type=int, default=4, help="parallel requests")
+    cl.add_argument("--max-cost", type=float, default=20.0, help="stop after this many USD")
+    cl.add_argument(
+        "--pilot", type=int, action="append", help="only this window (repeat); never takes effect"
+    )
+    cl.add_argument("--resume", help="retry the missing windows of this run")
+    cl.add_argument("--estimate", action="store_true", help="show the likely cost, send nothing")
+    cl.set_defaults(func=cmd_classify)
 
     ev = sub.add_parser("eval", help="measure transcription quality against reviewed text")
     ev.add_argument("action", choices=["baseline", "stt"])
