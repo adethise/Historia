@@ -1,0 +1,13 @@
+# a short decision buried in chatter
+P4 | j'ai vu le dernier épisode hier c'était n'importe quoi || fiction=none noevent
+P1 | ne dis rien je l'ai pas vu || fiction=none noevent
+P2 | moi j'ai abandonné à la saison deux || fiction=none noevent
+GM | du coup pour la lettre || 
+P4 | le méchant il meurt à la fin c'est tout ce que je dis || fiction=none noevent
+P1 | mais tais-toi || noevent
+P3 | la lettre on la donne à la guilde || fiction=declared,intended,hypothetical
+P2 | oui on la donne || act=agree
+GM | d'accord le maître de guilde la prend et la range dans son coffre || fiction=narrated mode=narration
+P1 | sérieux il meurt || fiction=none noevent
+P4 | mais non je rigole || fiction=none noevent
+P2 | quelqu'un veut du thé || fiction=none noevent

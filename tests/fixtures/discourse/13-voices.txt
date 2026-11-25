@@ -1,0 +1,11 @@
+# NPC speech, a rumour, in-character banter, and an order
+GM | la marchande se penche vers vous || fiction=narrated mode=narration
+GM | on raconte que le roi est mort depuis l'hiver et que c'est son frère qui porte la couronne || mode=in_character fiction=claimed
+P4 | madame qui vous a dit cela || mode=in_character noevent
+GM | un marin ma bonne dame mais il avait bu || mode=in_character fiction=claimed
+P2 | Orsane range cette dague tout de suite || mode=in_character noevent
+P1 | quelle dague || noevent
+P3 | vous croyez que c'est vrai pour le roi || noevent
+P2 | à mon avis c'est le frère qui l'a empoisonné || fiction=speculated noevent
+P1 | je range la dague || fiction=declared
+GM | elle vous fait un prix pour les rations || fiction=narrated mode=narration

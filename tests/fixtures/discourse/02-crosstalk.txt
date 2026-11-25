@@ -1,0 +1,14 @@
+# two conversations at once: an ambush and a delivery
+GM | vous avancez dans le défilé et là une flèche se plante devant Dagmar || fiction=narrated mode=narration
+P3 | attendez y a le livreur qui sonne || fiction=none noevent
+P2 | je lève mon bouclier et je me mets devant les autres || fiction=declared mode=narration
+P4 | c'est les pizzas || fiction=none noevent
+P3 | oui j'arrive je descends || fiction=none noevent
+GM | Dagmar tu pares la deuxième flèche || fiction=narrated mode=narration
+P4 | prends la sauce piquante aussi || fiction=none noevent
+P2 | je cherche d'où ça tire || fiction=declared
+P3 | j'ai plus de monnaie quelqu'un a cinq euros || fiction=none noevent
+GM | tu aperçois deux silhouettes sur la corniche || fiction=narrated mode=narration
+P1 | j'en vise une avec mon arbalète || fiction=declared mode=narration
+P4 | je te rembourse demain || fiction=none noevent
+GM | le carreau touche la silhouette de gauche elle tombe || fiction=narrated mode=narration

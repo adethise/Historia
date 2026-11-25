@@ -1,0 +1,12 @@
+# retelling earlier play is not a new event
+GM | alors petit résumé la dernière fois vous avez quitté la ville par les égouts || fiction=recalled noevent
+P3 | et on a perdu la mule || fiction=recalled noevent
+GM | vous avez perdu la mule oui et Orsane a volé le sceau du greffier || fiction=recalled noevent
+P1 | ah oui c'est vrai j'ai encore le sceau || noevent
+P4 | et Dagmar avait tué le garde non || fiction=recalled noevent
+P2 | assommé je l'avais assommé || fiction=recalled noevent
+GM | assommé d'accord || noevent
+P3 | on avait dit qu'on irait voir la sorcière || fiction=recalled,intended noevent
+GM | voilà donc vous êtes sur la route de la forêt il fait presque nuit || fiction=narrated
+P4 | on monte le camp || fiction=declared,hypothetical,intended
+GM | vous trouvez une clairière à l'abri du vent || fiction=narrated mode=narration

@@ -1,0 +1,11 @@
+# an ambiguous exchange with recognition errors
+GM | derrière la tente ure il y a une esse calier qui descend || fiction=narrated
+P3 | jeté claire avec ma baguette || 
+P1 | mais deux rien le mur on voit quoi || 
+GM | le sol est couvert de quelque chose qui craque sous vos bottes || fiction=narrated mode=narration
+P2 | c'est dès os || noevent
+P4 | ça doit être les os des villageois || fiction=speculated noevent
+P3 | où les deux lard || 
+P1 | je tape le manche || 
+GM | alors la marche cède un peu mais elle tient || fiction=narrated mode=narration
+P4 | je recite une prière pour eux || fiction=declared

@@ -1,0 +1,13 @@
+# the meaning of a line only appears several lines later
+P2 | oh non il est mort || fiction=none noevent
+P1 | quoi || noevent
+P4 | qui ça || noevent
+P3 | mort mort || noevent
+P2 | complètement mort il s'allume plus || fiction=none noevent
+P1 | ah ton casque || fiction=none noevent
+P2 | ben oui mon casque j'ai plus de batterie || fiction=none noevent
+P4 | tu m'as fait peur je croyais le vieux sage || noevent
+GM | non le vieux sage il est toujours assis devant vous || fiction=narrated
+P2 | je reviens je prends l'autre || fiction=none noevent
+GM | il vous tend une petite clé en cuivre || fiction=narrated mode=narration
+P1 | je la prends || fiction=declared

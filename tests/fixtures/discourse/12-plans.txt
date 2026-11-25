@@ -1,0 +1,13 @@
+# hypotheticals, a vote, the chosen plan, and a GM explaining what could happen
+GM | vous faites quoi || noevent
+P1 | si on passe par les toits on évite la cour || fiction=hypothetical noevent
+P2 | si on passe par les toits on se fait voir de la tour || fiction=hypothetical noevent
+P4 | sinon on attend demain et on entre avec les marchands || fiction=hypothetical,abandoned,intended noevent
+GM | si tu rates ton jet d'escalade tu tombes dans la cour je préviens || fiction=hypothetical noevent
+P3 | et si j'endormais la sentinelle avant || fiction=hypothetical noevent
+P1 | pas mal ça || noevent
+P2 | allez on fait ça || act=agree
+P3 | donc je lance sommeil sur la sentinelle || fiction=declared
+GM | elle s'affaisse contre le créneau || fiction=narrated mode=narration
+P1 | je grimpe || fiction=declared
+P4 | demain il faudra qu'on rende la corde à l'aubergiste || fiction=intended noevent

@@ -1,0 +1,11 @@
+# sarcasm and a threat that is dropped a few lines later
+GM | le margrave vous reçoit dans la grande salle il y a six gardes le long du mur || fiction=narrated mode=narration
+P1 | bon ben moi je le tue hein || fiction=abandoned,hypothetical noevent
+P2 | excellente idée je suis sûr que les six gardes vont adorer || sincerity=sarcasm noevent
+P3 | et puis après on visitera les cachots c'est gratuit || sincerity=sarcasm,joke noevent
+P4 | non mais sérieusement
+P1 | bon d'accord je lui demande plutôt ce qu'il sait sur les disparitions || fiction=declared
+GM | il soupire et il vous dit qu'il ne sait absolument rien || fiction=narrated,claimed mode=narration
+P4 | moi je pense qu'il cache quelque chose || fiction=speculated mode=out_of_character
+P2 | ouais il avait l'air gêné || noevent
+GM | l'intendant vous raccompagne vers la sortie || fiction=narrated mode=narration

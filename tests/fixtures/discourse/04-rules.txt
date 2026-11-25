@@ -1,0 +1,13 @@
+# rules talk that names characters and actions
+P2 | attends si Dagmar charge elle a un malus à la défense ou pas || noevent
+GM | oui moins deux jusqu'à son prochain tour || noevent
+P3 | et si Liorel lance sa boule de feu elle touche aussi Dagmar || fiction=hypothetical,none noevent
+GM | si elle est dans la zone oui elle fait un jet de réflexes || fiction=hypothetical,none noevent
+P1 | Orsane elle a l'esquive donc en cas de réussite elle prend rien || noevent
+GM | c'est ça || noevent
+P4 | du coup une attaque sournoise ça marche sur un golem || noevent
+GM | non les golems y sont immunisés dans cette édition || noevent
+P2 | d'accord || noevent
+P3 | j'ai fait dix-sept || noevent
+GM | dix-sept ça passe || 
+P2 | ok donc je charge pas finalement je reste en garde || fiction=declared,abandoned

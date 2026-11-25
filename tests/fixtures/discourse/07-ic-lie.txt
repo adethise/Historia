@@ -1,0 +1,11 @@
+# an in-character lie: a claim, not a mishearing and not a fact
+GM | le capitaine vous barre la route il demande qui a ouvert la geôle || fiction=narrated
+P1 | capitaine je vous assure que nous étions à la chapelle toute la nuit || mode=in_character fiction=claimed
+P4 | oui mon ami dit vrai la prêtresse peut en témoigner || mode=in_character fiction=claimed
+P2 | alors qu'on a ouvert la porte nous-mêmes || mode=out_of_character noevent
+P3 | chut || 
+P1 | je fais mon jet de bluff vingt-deux || noevent
+GM | il a l'air de vous croire il rengaine son épée || fiction=narrated mode=narration
+GM | très bien mais je vous ai à l'œil || mode=in_character noevent
+P1 | merci capitaine que la déesse vous garde || mode=in_character noevent
+P2 | quel menteur || noevent

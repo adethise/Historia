@@ -1,0 +1,10 @@
+# the GM takes back something just said
+GM | le pont s'effondre et Liorel tombe dans la rivière || fiction=abandoned noevent
+P3 | quoi mais j'ai dit que je passais pas || noevent
+P1 | elle avait dit qu'elle restait derrière || noevent
+GM | ah oui pardon oubliez ça tu étais pas sur le pont || noevent
+P3 | merci || noevent
+GM | donc le pont s'effondre mais il n'y a personne dessus || fiction=narrated
+P2 | bon on cherche un gué || fiction=declared,hypothetical,intended
+GM | en remontant un peu vous en trouvez un || fiction=narrated mode=narration
+P4 | Brunehaut passe la première || fiction=declared

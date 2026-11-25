@@ -658,6 +658,35 @@ def cmd_classify(args: argparse.Namespace) -> int:
     return 0 if report.status == "completed" else 1
 
 
+def cmd_eval_discourse(args: argparse.Namespace) -> int:
+    """Run the invented discourse fixtures through a model (costs money, no session data)."""
+    from historia.evaluation.discourse import run_fixtures, summary_lines
+    from historia.skills import anthropic_provider as ap
+    from historia.skills.provider import ProviderError
+
+    folder = Path(args.fixtures)
+    if not any(folder.glob("*.txt")):
+        raise SystemExit(f"no fixtures in {folder}")
+    try:
+        provider = ap.AnthropicProvider(get_api_key() or "")
+        scores = [
+            run_fixtures(folder, provider, args.model, effort=args.effort)
+            for _ in range(args.passes)
+        ]
+    except ProviderError as e:
+        say(f"ERROR: {e}")
+        return 3
+    for s in scores:
+        for line in summary_lines(s):
+            say(line)
+    if args.json:
+        Path(args.json).write_text(
+            json.dumps([s.to_dict() for s in scores], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    return 0 if all(s.passed for s in scores) else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="historia", description="Consent-driven TTRPG recorder")
     p.add_argument("-v", "--verbose", action="store_true", help="log to stderr")
@@ -747,6 +776,16 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--context-s", type=float, default=20.0, help="audio around each line (max 30)")
     ev.add_argument("--limit", type=int, help="score only the first N reference lines")
     ev.set_defaults(func=cmd_eval)
+
+    ed = sub.add_parser(
+        "eval-discourse", help="score a model on the invented discourse fixtures (cloud)"
+    )
+    ed.add_argument("--fixtures", default="tests/fixtures/discourse")
+    ed.add_argument("--model", default="claude-opus-5-5")
+    ed.add_argument("--effort", default="medium")
+    ed.add_argument("--passes", type=int, default=1)
+    ed.add_argument("--json", help="also write the scores to this file")
+    ed.set_defaults(func=cmd_eval_discourse)
 
     v = sub.add_parser("verify", help="evidence report for a session (gate test)")
     v.add_argument("--chronicle", required=True)

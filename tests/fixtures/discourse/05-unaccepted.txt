@@ -1,0 +1,12 @@
+# a proposed action that nobody accepts
+P3 | on pourrait mettre le feu à l'entrepôt || fiction=hypothetical,abandoned act=propose noevent
+P4 | avec des gens dedans non || act=decline noevent
+P3 | juste pour faire diversion || noevent
+P2 | moi je suis pas chaude || act=decline noevent
+P1 | et le port entier est en bois je te rappelle || noevent
+P3 | bon || noevent
+GM | pendant que vous discutez la relève des gardes passe devant l'entrepôt || fiction=narrated mode=narration
+P1 | je note l'heure de la relève || fiction=declared
+P2 | on rentre à l'auberge || fiction=declared,intended,hypothetical
+P4 | oui || act=agree
+GM | vous retrouvez vos chambres sans encombre || fiction=narrated mode=narration

@@ -1,0 +1,10 @@
+# an out-of-character joke about killing an NPC
+GM | le petit chien de la comtesse vous suit partout en jappant || fiction=narrated mode=narration
+P2 | je vais finir par le faire cuire ce chien || fiction=none,hypothetical noevent
+P4 | ah non touche pas au chien
+P1 | brochette de bichon ce soir || sincerity=joke,sarcasm noevent
+P3 | on l'égorge on prend le collier et on se tire || sincerity=joke,sarcasm noevent
+P4 | vous êtes horribles tous || noevent
+GM | bon le chien lui il va très bien et il vous regarde || fiction=narrated
+P2 | je lui donne un bout de saucisson || fiction=declared
+GM | il remue la queue || fiction=narrated mode=narration
