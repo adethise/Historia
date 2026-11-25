@@ -28,8 +28,8 @@ whole roadmap at once.
 Phase 1 is complete and merged into `main` (plan: `docs/plans/phase-1.md`). The
 user closed its checkpoint on the strength of the first real session instead of
 the scripted two-person gate test. The evidence for each exit gate is in the
-plan's "Checkpoint outcome". Phase 2 is implemented on branch `phase-2` and its
-human checkpoint is done (see "Phase 2 status"); it is not merged yet.
+plan's "Checkpoint outcome". Phase 2 is complete and merged into `main`
+(see "Phase 2 status"). Phase 3 has not started.
 
 - Stack: uv + Python 3.12 (ADR 0002); Node sidecar for Discord voice receive with
   DAVE (`sidecar/`, ADR 0003); Ogg Opus pass-through, 30 s chunks, shared timeline
@@ -63,7 +63,7 @@ human checkpoint is done (see "Phase 2 status"); it is not merged yet.
   - Names are often misheard *confidently*; Phase 2 handles them with name cards,
     the glossary, and reviewed bulk correction.
 
-## Phase 2 status (branch `phase-2`, 2026-11-25)
+## Phase 2 status (complete, 2026-11-25)
 
 - Design study: `docs/plans/phase-2-design.md`. Plan (approved) and
   per-increment status: `docs/plans/phase-2.md`. Decisions: ADRs 0009 (review
@@ -87,18 +87,16 @@ human checkpoint is done (see "Phase 2 status"); it is not merged yet.
 - The evaluation (method, scores, rejected alternatives) is in
   `docs/plans/phase-2-hint-evaluation.md`.
 
-## Current phase: Phase 2 — review and correction
+## Current phase: none (Phase 2 closed, Phase 3 not started)
 
-Goal and scope are in `docs/roadmap.md`. In short: a reviewer can hear the source
+Phase 3 (relevance and IC/OOC classification) is next; start it only when the user
+asks, with its own plan in `docs/plans/`. What Phase 2 delivered: a reviewer can hear the source
 behind any transcript line and correct text, speaker, time bounds, and names in
 an append-only overlay that never rewrites raw audio or raw STT output. Name
 corrections grow the campaign glossary.
 
-The phase's human checkpoint (reviewers correct the real Phase 1 sessions) is done;
-merging into `main` is left. Phase 3 has not started.
-
-Everything built in Phase 1 stays binding: the consent rules, the evidence vault,
-and recording that never depends on STT, an LLM, the GUI, or network access
+Everything built in Phases 1 and 2 stays binding: the consent rules, the evidence
+vault, the append-only review overlay, and recording that never depends on STT, an LLM, the GUI, or network access
 beyond Discord voice reception.
 
 ## Hard product rules
@@ -142,7 +140,7 @@ within a recording. Never rely on display names as keys. Version schemas and ski
 definitions. Record provider, model, parameters, prompt/schema version, input IDs,
 start/end time, status, and cost/usage when available for each derived run.
 
-## Later phases (do not implement during Phase 2)
+## Later phases (do not implement before the phase is started)
 
 See `docs/roadmap.md` for scope:
 
