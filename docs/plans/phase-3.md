@@ -302,3 +302,32 @@ Haiku 5.5 $0.24. The estimate's output size is a guess until a real run.
 4. Classify the session; note cost and time; go through "Needs a look"; judge the
    24-line check sample.
 5. Record results here and close the phase.
+
+## 12. Revision: local models only (2026-11-27)
+
+The user decided that classification must not use paid API calls, and asked to check
+feasibility, quality and tagging with a local model on the RTX 4090, with the supported
+models kept flexible. Decision: ADR 0016. Work on branch `phase-3-local`.
+
+What changed:
+- `skills/local_provider.py`: one adapter for any OpenAI-compatible server on this
+  computer (llama-server, LM Studio, Ollama); loopback only, proxies ignored, schema in
+  `response_format`, temperature 0, thinking off.
+- `skills/llama_server.py`: llama-server started per run on a free loopback port, stopped
+  after; a job object kills it if the worker is killed.
+- Classify dialog: roles and the model (GGUF file and llama-server, or a running server).
+  No agreement column, no API key, no cost; progress shows the time left.
+- `historia classify` and `eval-discourse` take `--model-file/--server-exe` or
+  `--server-url`; `eval-discourse --provider anthropic` remains for comparisons.
+- A resumed run must use the same model.
+
+Evaluation plan, still bounded (§6): the fixture gates for each candidate below, one pass
+each (temperature 0 makes a second pass identical), then the three-excerpt pilot and a
+full run on a copy of the real session, reported as counts (validation failures, time per
+part, label distribution, share of "needs a look"). The tags themselves are judged by the
+user in the Discourse tab.
+
+Candidates (Q4 GGUF from huggingface.co/unsloth; all fit 24 GB with a 32k context):
+Gemma 4 26B-A4B (mixture of experts), Qwen 3.6 27B (dense), Mistral Small 3.2 24B
+(French), Gemma 4 12B (smaller cards).
+

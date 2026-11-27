@@ -93,16 +93,17 @@ plan's "Checkpoint outcome". Phase 2 is complete and merged into `main`
 ## Current phase: 3 (discourse classification), awaiting its human checkpoint
 
 Plan, status and checkpoint steps: `docs/plans/phase-3.md`. Decisions: ADR 0014 (one
-joint call per window, disjoint windows, five label dimensions) and 0015 (provider port,
-consent for cloud text, run layout, label overlay).
+joint call per window, disjoint windows, five label dimensions), 0015 (provider port,
+consent for cloud text, run layout, label overlay) and 0016 (classification runs on a
+local model: llama-server or another local OpenAI-compatible server; no paid API).
 
-- Code: `skills/` (provider port, Anthropic adapter, `text_consent`, `table`,
-  `classify/`), `evaluation/discourse.py`, `gui/discourse_page.py`,
-  `gui/classify_dialog.py`. Tests: `tests/skills/`; `-m llm` calls a real model (costs
-  money).
-- No real model has been called yet: needs the user's API key (fixtures) and the group's
-  agreement (real session). Never send real transcript text without a recorded
-  `model_text_consent`.
+- Code: `skills/` (provider port, `local_provider`, `llama_server`, `text_consent`,
+  `table`, `classify/`; the Anthropic adapter is used only by `eval-discourse
+  --provider anthropic`), `evaluation/discourse.py`, `gui/discourse_page.py`,
+  `gui/classify_dialog.py`. Tests: `tests/skills/`; `-m llm` calls a real model.
+- Classification must not use paid API calls (user, 2026-11-27). Local models live in
+  `D:\HistoriaModels` on the development machine. Never send real transcript text off
+  the computer without a recorded `model_text_consent`.
 - The evaluation is bounded on purpose (plan §6): at most two prompt revisions on
   fixtures and one after the real check, then document what still fails. Changing the
   prompt means bumping `SKILL_VERSION`.

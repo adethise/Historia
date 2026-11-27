@@ -307,36 +307,41 @@ The corrected transcript is what later analysis reads.
   that session and keeps everyone else's untouched. If it is interrupted,
   **Resume unfinished deletion** finishes it.
 
-## 9. Classifying the discourse (optional, cloud)
+## 9. Classifying the discourse (optional, local)
 
 The **Discourse** tab labels every line with what kind of speech it is: voice (in
 character, out of character, narration), what it does, tone (joke, sarcasm), and its
 status in the fiction (narrated, declared, hypothetical, abandoned, claimed…). Labels
 describe; they never decide what is canon, and nothing is ever hidden because of them.
 
-**Ask everyone first.** Classification sends the *transcript text* to Anthropic, a cloud
-service. Agreeing to be recorded is not agreeing to this. It never sends audio, Discord
-names or IDs; names spoken in the session are part of the text. Lines of anyone who has
-not agreed are withheld. Text already sent cannot be recalled: withdrawing an agreement
-affects later runs only, and Anthropic's own retention rules apply to what it received.
+**It runs on this computer.** A local language model does the work: nothing is sent
+anywhere and nothing is billed. It uses the graphics card for a while, so do not run it
+during a recording or a transcription.
 
-**Once:** **Models → Set Anthropic API key…** The key comes from the Anthropic Console
-(billed separately from a Claude subscription) and is stored in Windows Credential
-Manager.
+**Once:** get llama.cpp and a model.
+1. Download a release of llama.cpp for Windows from github.com/ggml-org/llama.cpp
+   (for an NVIDIA card: the `bin-win-cuda` zip and the matching `cudart` zip). Unzip
+   both into one folder; it contains `llama-server.exe`.
+2. Download a model as a `.gguf` file. A model must fit in the card's memory with room to
+   spare. The one recommended for a 24 GB card is in `docs/plans/phase-3.md`.
+
+A model server you already run on this computer (LM Studio, Ollama, llama-server) can be
+used instead: choose **Use a model server already running on this computer** and give
+its address.
 
 **Classifying a session**
 1. Review the names first (section 8): the model reads the corrected transcript.
-2. **Discourse → Classify…** Tick who agreed. Say who is game master and who plays whom
-   (asked once, remembered for the campaign).
-3. Choose the model. **Save and estimate** shows how many lines would be sent and a rough
-   cost; nothing has been sent yet. **Try three excerpts first** runs a cheap pilot you can
-   preview under **Labels from**; its labels never count.
-4. **Start classification.** It runs in the background. A run stops by itself at a cost
-   of $20.
+2. **Discourse → Classify…** Say who is game master and who plays whom (asked once,
+   remembered for the campaign). Choose `llama-server.exe` and the model file.
+3. **Save and check** shows the size of the work. **Try three excerpts first** runs a
+   short pilot you can preview under **Labels from**; its labels never count.
+4. **Start classification.** It runs in the background and shows the time left. The
+   model is loaded for the run and unloaded at the end, or when you press **Stop**.
 
-If some parts fail, the labels in effect do not change; **Retry missing parts** asks
-again only for those. **Stop** keeps finished parts. A complete run takes effect by
-itself. Choosing another run under **Labels from** is recorded and can be undone.
+If some parts fail, the labels in effect do not change; **Retry missing parts** runs the
+model again only for those (choose the same model). **Stop** keeps finished parts. A
+complete run takes effect by itself. Choosing another run under **Labels from** is
+recorded and can be undone.
 
 **Looking at the labels.** You do not need to read everything, and nothing needs your
 approval before later steps: labels nobody looked at are marked as the model's.
@@ -374,7 +379,7 @@ mix speakers; labels set by people for the others stay.
     transcript\labels.jsonl       discourse labels in effect (Discourse → Export labels)
     corrections\                  review: frozen lines, corrections.jsonl, audit sample,
                                   labels.jsonl (labels set or accepted by people)
-    derived\classify-discourse\<run>\   what was sent to the model and its raw answers
+    derived\classify-discourse\<run>\   what the model was given and its raw answers
   table\roles.jsonl              who is game master, who plays whom
   glossary\glossary.jsonl        the campaign glossary (names and misheard forms)
   evaluation\runs.jsonl          quality measurements (historia eval), failures included
@@ -422,14 +427,13 @@ uv run historia review history --chronicle "D:\Campaigns\Thousands" --session <i
 uv run historia eval baseline --chronicle "D:\Campaigns\Thousands" --session <id>
 uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --name plain
 uv run historia eval stt --chronicle "D:\Campaigns\Thousands" --session <id> --name hotwords --glossary-hotwords
-uv run historia apikey set
-uv run historia classify --chronicle "D:\Campaigns\Thousands" --session <id> --by "Your name" --estimate
-uv run historia eval-discourse --model claude-opus-5-5
+uv run historia classify --chronicle "D:\Campaigns\Thousands" --session <id> --by "Your name" --model-file D:\Models\model.gguf --server-exe D:\llama.cpp\llama-server.exe
+uv run historia eval-discourse --model-file D:\Models\model.gguf --server-exe D:\llama.cpp\llama-server.exe
 ```
 
-`historia classify` runs the classification of section 9 (agreements are recorded in the
-Discourse tab first). `historia eval-discourse` scores a model on invented conversations:
-it sends no session data, and costs a little.
+`historia classify` runs the classification of section 9 with a local model; without
+model arguments it uses the choice saved in the Discourse tab. `historia eval-discourse`
+scores a model on invented conversations (`tests\fixtures\discourse`).
 
 `historia eval` measures transcription quality against the lines reviewers
 corrected or marked reviewed (and the audit sample). `baseline` scores the

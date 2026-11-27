@@ -1,6 +1,7 @@
 # 0015 — Model provider, consent for cloud text, and the label overlay
 
-- Status: Accepted (user approved the Phase 3 plan, 2026-11-25)
+- Status: Accepted (user approved the Phase 3 plan, 2026-11-25); amended by 0016
+  (classification uses a local model; the consent gate applies to off-machine providers)
 - Date: 2026-11-25
 
 ## Context

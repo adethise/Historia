@@ -262,14 +262,16 @@ the database as an index/projection until recovery and migration behavior is pro
 
 ## Discourse classification (Phase 3)
 
-- `skills.provider` is the only way to a language model; `anthropic_provider` is its
-  first adapter. Nothing else imports a provider SDK.
+- `skills.provider` is the only way to a language model. Classification uses
+  `local_provider` (a loopback OpenAI-compatible server), usually llama-server started
+  for the run by `llama_server` (ADR 0016). `anthropic_provider` serves evaluation only.
 - `skills.classify` holds one concrete skill: `windows` (partition), `prompt`,
   `validate`, `run` (engine), `labels` (overlay and projection), `attention`.
   The shared skill contract is extracted in Phase 4 from two skills.
 - Only `skills.classify.run` writes under `derived/`; only `LabelReview` writes
   `corrections/labels.jsonl`, under the review lock.
-- Text is sent only for people with a `model_text_consent` record in `audit.jsonl`.
+- A provider that sends text off the computer gets only the lines of people with a
+  `model_text_consent` record in `audit.jsonl`; local models get every line.
 - Effective label = a person's value, else the newest completed run's. Failed,
   incomplete and pilot runs do not take effect by themselves.
 
