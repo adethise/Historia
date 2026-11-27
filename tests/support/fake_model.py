@@ -41,6 +41,7 @@ def good_answer(request: ModelRequest) -> str:
 
 class FakeModel:
     name = "anthropic"  # the provider people agreed to in tests
+    off_machine = True
 
     def __init__(self, reply: Callable[[ModelRequest, int], str | ProviderError] | None = None):
         self.reply = reply

@@ -1,18 +1,21 @@
-"""Before a classification: who agreed, who plays whom, which model, what it may cost.
+"""Before a classification: who plays whom, and which local model (ADR 0016).
 
-Nothing is sent from here. Saving records the agreements and the roles; starting hands
+Classification runs on this computer: a local language model labels the transcript and
+nothing is sent anywhere. Saving records the roles and the model choice; starting hands
 the options to the Discourse tab, which launches the worker.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -24,37 +27,31 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from historia.gui.services import AppServices
+from historia.gui.services import AppServices, ui_ask_open_file
 from historia.review.base import BaseError
 from historia.review.glossary import Glossary
 from historia.review.session import ReviewError, ReviewSession
-from historia.skills import table, text_consent
-from historia.skills.anthropic_provider import (
-    EFFORTS,
-    MODELS,
-    PRICES_DATE,
-    AnthropicProvider,
-    cost_usd,
-)
+from historia.skills import table
 from historia.skills.classify.run import ClassifyError, Prepared, estimate, prepare
 from historia.skills.classify.windows import WindowParams
+from historia.skills.local_provider import LocalProvider, check_local
+from historia.skills.provider import ProviderError
 from historia.storage.chronicle import Chronicle
 
 ROLE_LABELS = (("unknown", "not set"), ("gm", "Game master"), ("player", "Player"))
-PROVIDER = AnthropicProvider.name
+START, RUNNING = "start", "running"
 EXPLANATION = (
-    "Classification sends the <b>transcript text</b> of the people ticked below to "
-    "<b>Anthropic</b> (a cloud service), with the character names and the campaign's "
-    "spellings. It never sends audio, Discord names or IDs. Names spoken in the session "
-    "are part of the text. Agreeing to be recorded is not agreeing to this: ask everyone. "
-    "Lines of anyone not ticked are withheld. Text already sent cannot be recalled."
+    "Classification runs <b>on this computer</b> with a local language model: nothing is "
+    "sent anywhere. Saying who is game master and who plays whom helps the model tell "
+    "narration from proposals. It takes a while (a minute or more per part of the "
+    "session) and uses the graphics card: avoid running it during a recording or a "
+    "transcription."
 )
 
 
 @dataclass(frozen=True)
 class Choice:
-    model: str
-    effort: str
+    args: tuple[str, ...]  # local-model arguments for ``historia classify``
     pilot: tuple[int, ...]
 
 
@@ -63,6 +60,20 @@ def pilot_windows(count: int) -> tuple[int, ...]:
     if count <= 3:
         return tuple(range(1, count + 1))
     return tuple(sorted({1 + count // 6, 1 + count // 2, count - count // 6}))
+
+
+def models_near(model_file: str) -> list[str]:
+    """The .gguf files in the same folder (of a split model, only its first part)."""
+    if not model_file:
+        return []
+    folder = Path(model_file).parent
+    if not folder.is_dir():
+        return []
+    return [
+        str(p)
+        for p in sorted(folder.glob("*.gguf"))
+        if "-of-" not in p.stem or p.stem.rsplit("-of-", 1)[0].endswith("00001")
+    ]
 
 
 class ClassifyDialog(QDialog):
@@ -84,7 +95,7 @@ class ClassifyDialog(QDialog):
         self.choice: Choice | None = None
         self.prepared: Prepared | None = None
         self.setWindowTitle("Classify the discourse")
-        self.resize(820, 520)
+        self.resize(820, 560)
         v = QVBoxLayout(self)
         text = QLabel(EXPLANATION)
         text.setWordWrap(True)
@@ -92,29 +103,20 @@ class ClassifyDialog(QDialog):
         v.addWidget(text)
 
         self.people = review.participants()
-        answers = text_consent.current(review.vault, PROVIDER)
         roles = table.load_roles(chronicle)
-        self.table = QTableWidget(len(self.people), 4)
-        self.table.setHorizontalHeaderLabels(
-            ["Person", "Agrees to send their text", "Role", "Characters (comma between)"]
-        )
+        self.table = QTableWidget(len(self.people), 3)
+        self.table.setHorizontalHeaderLabels(["Person", "Role", "Characters (comma between)"])
         self.table.verticalHeader().setVisible(False)
         header = self.table.horizontalHeader()
-        for col in (0, 1, 2):
+        for col in (0, 1):
             header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.agree: list[QCheckBox] = []
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.role: list[QComboBox] = []
         self.characters: list[QLineEdit] = []
         for row, p in enumerate(self.people):
             name = QTableWidgetItem(p.get("display_name") or p["id"])
             name.setFlags(Qt.ItemFlag.ItemIsEnabled)
             self.table.setItem(row, 0, name)
-            box = QCheckBox("agrees")
-            box.setChecked(answers.get(p["id"], False))
-            box.toggled.connect(self._changed)
-            self.agree.append(box)
-            self.table.setCellWidget(row, 1, box)
             known = roles.get(p.get("discord_user_id", ""), table.Role())
             combo = QComboBox()
             for key, label in ROLE_LABELS:
@@ -122,39 +124,59 @@ class ClassifyDialog(QDialog):
             combo.setCurrentIndex(max(0, combo.findData(known.role)))
             combo.currentIndexChanged.connect(self._changed)
             self.role.append(combo)
-            self.table.setCellWidget(row, 2, combo)
+            self.table.setCellWidget(row, 1, combo)
             edit = QLineEdit(", ".join(known.characters))
             edit.textEdited.connect(self._changed)
             self.characters.append(edit)
-            self.table.setCellWidget(row, 3, edit)
+            self.table.setCellWidget(row, 2, edit)
         v.addWidget(self.table, 1)
 
-        row_layout = QHBoxLayout()
-        row_layout.addWidget(QLabel("Model"))
-        self.model = QComboBox()
-        self.model.setEditable(True)
-        self.model.addItems(MODELS)
         prefs = services.settings.load()
-        self.model.setCurrentText(prefs.llm_model)
-        self.model.currentTextChanged.connect(self._changed)
-        row_layout.addWidget(self.model)
-        row_layout.addWidget(QLabel("Effort"))
-        self.effort = QComboBox()
-        self.effort.addItems(EFFORTS)
-        self.effort.setCurrentText(prefs.llm_effort)
-        row_layout.addWidget(self.effort)
+        grid = QGridLayout()
+        grid.addWidget(QLabel("Model"), 0, 0)
+        self.how = QComboBox()
+        self.how.addItem("Start llama-server with a model file", START)
+        self.how.addItem("Use a model server already running on this computer", RUNNING)
+        self.how.setCurrentIndex(1 if prefs.llm_server_url and not prefs.llm_model_file else 0)
+        self.how.currentIndexChanged.connect(self._how_changed)
+        grid.addWidget(self.how, 0, 1, 1, 2)
+        grid.addWidget(QLabel("Model file (.gguf)"), 1, 0)
+        self.model_file = QComboBox()
+        self.model_file.setEditable(True)
+        self.model_file.addItems(models_near(prefs.llm_model_file))
+        self.model_file.setCurrentText(prefs.llm_model_file)
+        self.model_file.currentTextChanged.connect(self._changed)
+        grid.addWidget(self.model_file, 1, 1)
+        browse_model = QPushButton("Browse…")
+        browse_model.clicked.connect(self.browse_model)
+        grid.addWidget(browse_model, 1, 2)
+        grid.addWidget(QLabel("llama-server.exe"), 2, 0)
+        self.server_exe = QLineEdit(prefs.llm_server_exe)
+        self.server_exe.textEdited.connect(self._changed)
+        grid.addWidget(self.server_exe, 2, 1)
+        browse_exe = QPushButton("Browse…")
+        browse_exe.clicked.connect(self.browse_exe)
+        grid.addWidget(browse_exe, 2, 2)
+        grid.addWidget(QLabel("Server address"), 3, 0)
+        self.server_url = QLineEdit(prefs.llm_server_url or "http://127.0.0.1:8080")
+        self.server_url.textEdited.connect(self._changed)
+        grid.addWidget(self.server_url, 3, 1, 1, 2)
+        self._start_widgets = (self.model_file, browse_model, self.server_exe, browse_exe)
+        v.addLayout(grid)
+
+        row = QHBoxLayout()
         self.pilot = QCheckBox("Try three excerpts first (a pilot: its labels never count)")
         self.pilot.toggled.connect(self._changed)
-        row_layout.addWidget(self.pilot)
-        row_layout.addStretch()
-        v.addLayout(row_layout)
+        row.addWidget(self.pilot)
+        row.addStretch()
+        v.addLayout(row)
 
         self.status = QLabel("")
         self.status.setWordWrap(True)
         v.addWidget(self.status)
-        row_layout = QHBoxLayout()
-        row_layout.addStretch()
-        self.save_button = QPushButton("Save and estimate")
+        row = QHBoxLayout()
+        row.addStretch()
+        self.save_button = QPushButton("Save and check")
         self.save_button.clicked.connect(self.save)
         self.start_button = QPushButton("Start classification")
         self.start_button.setEnabled(False)
@@ -162,80 +184,105 @@ class ClassifyDialog(QDialog):
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
         for b in (self.save_button, self.start_button, cancel):
-            row_layout.addWidget(b)
-        v.addLayout(row_layout)
-        if not services.get_api_key():
-            self._say(
-                "No Anthropic API key is stored yet: use the Models menu. Agreements and "
-                "roles can be saved now.",
-                error=True,
-            )
+            row.addWidget(b)
+        v.addLayout(row)
+        self._how_changed()
+
+    # -- input ----------------------------------------------------------------------------
+
+    def _how_changed(self, *_args: object) -> None:
+        start = self.how.currentData() == START
+        for w in self._start_widgets:
+            w.setEnabled(start)
+        self.server_url.setEnabled(not start)
+        self._changed()
 
     def _changed(self, *_args: object) -> None:
         self.prepared = None
         self.start_button.setEnabled(False)
 
+    def browse_model(self) -> None:
+        path = ui_ask_open_file(self.services, self, "Choose a model file", "Models (*.gguf)")
+        if path:
+            for other in models_near(path):
+                if self.model_file.findText(other) < 0:
+                    self.model_file.addItem(other)
+            self.model_file.setCurrentText(path)
+
+    def browse_exe(self) -> None:
+        path = ui_ask_open_file(
+            self.services, self, "Choose llama-server.exe", "llama-server (llama-server.exe)"
+        )
+        if path:
+            self.server_exe.setText(path)
+            self._changed()
+
     def _say(self, text: str, *, error: bool = False) -> None:
         self.status.setText(text)
         self.status.setStyleSheet("color: #b00020;" if error else "")
 
+    def _model_problem(self) -> str | None:
+        """Why the chosen model cannot be used, checked without starting anything."""
+        if self.how.currentData() == RUNNING:
+            try:
+                check_local(self.server_url.text())
+            except ProviderError as e:
+                return str(e)
+            return None
+        model, exe = self.model_file.currentText().strip(), self.server_exe.text().strip()
+        if not model.lower().endswith(".gguf") or not Path(model).is_file():
+            return "Choose a model file (.gguf) that exists."
+        if not exe or not Path(exe).is_file():
+            return "Choose llama-server.exe (from a llama.cpp release for Windows)."
+        return None
+
     def save(self) -> bool:
-        """Record agreements and roles, then show what a run would send and cost."""
+        """Record roles and the model choice, then show the size of the work."""
         self._changed()
-        answers = {p["id"]: b.isChecked() for p, b in zip(self.people, self.agree, strict=True)}
         roles = {
             p["discord_user_id"]: table.Role(c.currentData(), tuple(e.text().split(",")))
             for p, c, e in zip(self.people, self.role, self.characters, strict=True)
             if p.get("discord_user_id")
         }
-        vault, clock = self.review.vault, self.services.clock
+        prefs = self.services.settings.load()
+        start = self.how.currentData() == START
+        prefs.llm_model_file = self.model_file.currentText().strip() if start else ""
+        prefs.llm_server_exe = self.server_exe.text().strip()
+        prefs.llm_server_url = "" if start else self.server_url.text().strip()
+        self.services.settings.save(prefs)
         try:
-            text_consent.record(vault, clock, PROVIDER, answers, self.author)
-            table.save_roles(self.chronicle, clock, roles, self.author)
+            table.save_roles(self.chronicle, self.services.clock, roles, self.author)
             self.review.ensure_base(self.author)  # labels need lines that cannot move
             self.prepared = prepare(
                 self.chronicle,
-                vault,
-                clock,
-                PROVIDER,
+                self.review.vault,
+                self.services.clock,
+                LocalProvider.name,
                 WindowParams(),
                 glossary=self.glossary,
                 author=self.author,
+                off_machine=False,
             )
-        except (
-            text_consent.TextConsentError,
-            table.TableError,
-            ClassifyError,
-            BaseError,
-            ReviewError,
-            OSError,
-        ) as e:
+        except (table.TableError, ClassifyError, BaseError, ReviewError, OSError) as e:
             self._say(f"{e}", error=True)
             return False
-        prefs = self.services.settings.load()
-        prefs.llm_model = self.model.currentText().strip()
-        prefs.llm_effort = self.effort.currentText()
-        self.services.settings.save(prefs)
         windows = self._windows()
         usage = estimate(self.prepared, windows)
-        price = cost_usd(prefs.llm_model, usage)
-        cost = "unknown (no price recorded for this model)" if price is None else f"${price:.2f}"
-        sent = len(self.prepared.lines) - len(self.prepared.withheld)
+        parts = len(windows) or len(self.prepared.windows)
         notes = [
-            f"{sent} line(s) can be sent, {len(self.prepared.withheld)} withheld; "
-            f"{len(windows) or len(self.prepared.windows)} of {len(self.prepared.windows)} "
-            f"window(s). Rough cost: {cost} (prices of {PRICES_DATE}). Nothing was sent yet."
+            f"{len(self.prepared.lines)} line(s); {parts} of {len(self.prepared.windows)} "
+            f"part(s), about {usage.output_tokens:,} tokens to generate. Nothing is sent."
         ]
         if not any(s.role == "gm" for s in self.prepared.seats):
             notes.append(
-                "Nobody sending text is marked as game master: descriptions and proposals "
-                "will be harder to tell apart."
+                "Nobody is marked as game master: descriptions and proposals will be harder "
+                "to tell apart."
             )
-        has_key = bool(self.services.get_api_key())
-        if not has_key:
-            notes.append("No Anthropic API key is stored: use the Models menu.")
-        self._say("\n".join(notes), error=not has_key)
-        self.start_button.setEnabled(has_key)
+        problem = self._model_problem()
+        if problem:
+            notes.append(problem)
+        self._say("\n".join(notes), error=problem is not None)
+        self.start_button.setEnabled(problem is None)
         return True
 
     def _windows(self) -> tuple[int, ...]:
@@ -244,9 +291,16 @@ class ClassifyDialog(QDialog):
         return pilot_windows(len(self.prepared.windows))
 
     def start(self) -> None:
-        if self.prepared is None:
+        if self.prepared is None or self._model_problem():
             return
-        self.choice = Choice(
-            self.model.currentText().strip(), self.effort.currentText(), self._windows()
-        )
+        if self.how.currentData() == RUNNING:
+            args: tuple[str, ...] = ("--server-url", self.server_url.text().strip())
+        else:
+            args = (
+                "--model-file",
+                self.model_file.currentText().strip(),
+                "--server-exe",
+                self.server_exe.text().strip(),
+            )
+        self.choice = Choice(args, self._windows())
         self.accept()

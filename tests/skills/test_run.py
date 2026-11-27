@@ -280,3 +280,18 @@ def test_estimate_grows_with_the_text_and_costs_nothing(world) -> None:
     assert 0 < one.output_tokens < whole.output_tokens
     assert whole.cache_read_tokens == 2 * whole.cache_write_tokens
     assert not runs_dir(vault).exists()
+
+
+def test_a_local_model_needs_no_agreement_and_withholds_nothing(tmp_path: Path) -> None:
+    """Local processing is covered by the recording consent, as transcription is."""
+    chronicle, vault = scripted_session(tmp_path, SCRIPT[:3])
+    local = FakeModel()
+    local.name, local.off_machine = "local", False
+    report = classify_session(chronicle, vault.id, local, FakeClock(), OPTIONS, author="Op")
+    assert report.status == "completed" and report.withheld == 0 and report.lines == 3
+    assert list_runs(vault)[0]["input"]["text_left_the_computer"] is False
+    assert any("blague" in r.user for r in local.requests)
+    remote = FakeModel()
+    with pytest.raises(ClassifyError, match="agreed"):
+        classify_session(chronicle, vault.id, remote, FakeClock(), OPTIONS, author="Op")
+    assert remote.requests == []

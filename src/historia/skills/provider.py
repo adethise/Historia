@@ -80,6 +80,9 @@ class ProviderError(Exception):
 
 class ModelProvider(Protocol):
     name: str
+    #: True if text goes off this computer (a cloud API): then the people whose words
+    #: are sent must have agreed (ADR 0015). A provider that does not say counts as True.
+    off_machine: bool
 
     def describe(self) -> dict[str, Any]:
         """Provider, SDK version, endpoint: recorded with every run. No secrets."""

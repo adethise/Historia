@@ -567,13 +567,47 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0 if result.get("status", "ok") != "failed" else 1
 
 
-def cmd_classify(args: argparse.Namespace) -> int:
-    """Label a session's transcript with a language model (Phase 3, ADR 0014, 0015).
+def _local_model(args: argparse.Namespace):
+    """The local model chosen by arguments, else by the window's settings (ADR 0016)."""
+    from historia.logs import default_log_dir
+    from historia.settings import SettingsStore
+    from historia.skills.local_provider import open_local_model
 
-    Sends transcript text of the people who agreed to the model provider. Agreements and
-    the table's roles are recorded in the Discourse tab."""
+    prefs = SettingsStore().load()
+    url = args.server_url if args.server_url is not None else prefs.llm_server_url
+    if args.model_file:  # an explicit file wins over a server saved in the settings
+        url = args.server_url or ""
+    return open_local_model(
+        model_file=args.model_file or prefs.llm_model_file,
+        server_exe=args.server_exe or prefs.llm_server_exe,
+        server_url=url,
+        model=args.model,
+        context=args.context or prefs.llm_context,
+        log_dir=default_log_dir(),
+    )
+
+
+def _local_arguments(parser: argparse.ArgumentParser) -> None:
+    g = parser.add_argument_group("local model (default: the window's settings)")
+    g.add_argument("--model-file", help="a .gguf model, run with llama-server")
+    g.add_argument("--server-exe", help="path to llama.cpp's llama-server.exe")
+    g.add_argument("--server-url", help="a model server already running on this computer")
+    g.add_argument("--model", help="model name at --server-url (default: its first)")
+    g.add_argument("--context", type=int, help="context size in tokens (default 32768)")
+
+
+def _duration(seconds: float | None) -> str:
+    if seconds is None:
+        return "?"
+    s = int(seconds)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def cmd_classify(args: argparse.Namespace) -> int:
+    """Label a session's transcript with a local language model (Phase 3, ADR 0014, 0016).
+
+    Nothing leaves the computer. The table's roles are set in the Discourse tab."""
     from historia.review.glossary import Glossary
-    from historia.skills import anthropic_provider as ap
     from historia.skills.classify.labels import export_session_labels
     from historia.skills.classify.run import (
         ClassifyError,
@@ -583,6 +617,7 @@ def cmd_classify(args: argparse.Namespace) -> int:
         estimate,
         prepare,
     )
+    from historia.skills.local_provider import LocalProvider
     from historia.skills.provider import ProviderError
 
     try:
@@ -592,66 +627,56 @@ def cmd_classify(args: argparse.Namespace) -> int:
         raise SystemExit(str(e)) from e
     clock = SystemClock()
     glossary = Glossary(chronicle, clock)
-    options = RunOptions(
-        model=args.model,
-        effort=args.effort,
-        workers=args.workers,
-        max_cost_usd=args.max_cost,
-        pilot=tuple(args.pilot or ()),
-    )
-
-    def money(cost: float | None) -> str:
-        return "cost unknown" if cost is None else f"${cost:.2f}"
-
     try:
         if args.estimate:
             prepared = prepare(
                 chronicle,
                 vault,
                 clock,
-                ap.AnthropicProvider.name,
-                options.windows,
+                LocalProvider.name,
+                RunOptions("").windows,
                 glossary=glossary,
                 author=args.by,
+                off_machine=False,
             )
-            usage = estimate(prepared, options.pilot)
+            usage = estimate(prepared, tuple(args.pilot or ()))
             say(
-                f"estimate: {len(options.pilot) or len(prepared.windows)} window(s), "
-                f"about {usage.output_tokens:,} output tokens, "
-                f"about {money(ap.cost_usd(args.model, usage))} (nothing was sent)"
+                f"estimate: {len(args.pilot or ()) or len(prepared.windows)} window(s), "
+                f"about {usage.output_tokens:,} output tokens to generate"
             )
             return 0
-        provider = ap.AnthropicProvider(get_api_key() or "")
 
         def progress(p: RunProgress) -> None:
             failed = f", {p.failed} failed" if p.failed else ""
             say(
-                f"progress: {100 * p.fraction:.1f}% | {p.done}/{p.total} windows{failed}, "
-                f"{money(p.cost_usd)}"
+                f"progress: {100 * p.fraction:.1f}% | {p.done}/{p.total} parts{failed}, "
+                f"about {_duration(p.eta_s)} left"
             )
 
-        say(f"Sending transcript text to {provider.name} ({args.model}). No audio is sent.")
-        report = classify_session(
-            chronicle,
-            vault.id,
-            provider,
-            clock,
-            options,
-            author=args.by,
-            glossary=glossary,
-            resume=args.resume,
-            progress=progress,
-        )
+        say("stage: loading the local model")
+        with _local_model(args) as (provider, model):
+            say(f"Local model: {model}. Nothing leaves this computer.")
+            report = classify_session(
+                chronicle,
+                vault.id,
+                provider,
+                clock,
+                RunOptions(model=model, workers=1, pilot=tuple(args.pilot or ())),
+                author=args.by,
+                glossary=glossary,
+                resume=args.resume,
+                progress=progress,
+            )
     except (ClassifyError, ProviderError) as e:
         say(f"ERROR: {e}")
         return 3
     say(
-        f"{report.status}: {report.lines} line(s) in {report.done}/{report.windows} window(s), "
-        f"{report.withheld} withheld, {money(report.cost_usd)}, run {report.run_id}"
+        f"{report.status}: {report.lines} line(s) in {report.done}/{report.windows} part(s), "
+        f"{report.usage.output_tokens:,} tokens generated, run {report.run_id}"
     )
     if report.error:
         say(f"WARNING: {report.error}")
-    if report.status == "completed" and not options.pilot:
+    if report.status == "completed" and not args.pilot:
         path = export_session_labels(vault, clock)
         if path is not None:
             say(f"labels: {path}")
@@ -659,20 +684,31 @@ def cmd_classify(args: argparse.Namespace) -> int:
 
 
 def cmd_eval_discourse(args: argparse.Namespace) -> int:
-    """Run the invented discourse fixtures through a model (costs money, no session data)."""
+    """Run the invented discourse fixtures through a model (no session data).
+
+    Local by default. ``--provider anthropic`` is for comparisons only and is billed."""
     from historia.evaluation.discourse import run_fixtures, summary_lines
-    from historia.skills import anthropic_provider as ap
     from historia.skills.provider import ProviderError
 
     folder = Path(args.fixtures)
     if not any(folder.glob("*.txt")):
         raise SystemExit(f"no fixtures in {folder}")
-    try:
-        provider = ap.AnthropicProvider(get_api_key() or "")
-        scores = [
-            run_fixtures(folder, provider, args.model, effort=args.effort)
-            for _ in range(args.passes)
+
+    def passes(provider, model: str) -> list:
+        return [
+            run_fixtures(folder, provider, model, effort=args.effort) for _ in range(args.passes)
         ]
+
+    try:
+        if args.provider == "anthropic":
+            from historia.skills import anthropic_provider as ap
+
+            scores = passes(
+                ap.AnthropicProvider(get_api_key() or ""), args.model or ap.DEFAULT_MODEL
+            )
+        else:
+            with _local_model(args) as (provider, model):
+                scores = passes(provider, model)
     except ProviderError as e:
         say(f"ERROR: {e}")
         return 3
@@ -744,19 +780,16 @@ def build_parser() -> argparse.ArgumentParser:
     rv.add_argument("--line", help="line id (history)")
     rv.set_defaults(func=cmd_review)
 
-    cl = sub.add_parser("classify", help="label the transcript with a language model (cloud)")
+    cl = sub.add_parser("classify", help="label the transcript with a local language model")
     cl.add_argument("--chronicle", required=True)
     cl.add_argument("--session", required=True)
     cl.add_argument("--by", required=True, help="your name, recorded with the run")
-    cl.add_argument("--model", default="claude-opus-5-5")
-    cl.add_argument("--effort", default="medium", help="low, medium, high, xhigh, max")
-    cl.add_argument("--workers", type=int, default=4, help="parallel requests")
-    cl.add_argument("--max-cost", type=float, default=20.0, help="stop after this many USD")
     cl.add_argument(
-        "--pilot", type=int, action="append", help="only this window (repeat); never takes effect"
+        "--pilot", type=int, action="append", help="only this part (repeat); never takes effect"
     )
-    cl.add_argument("--resume", help="retry the missing windows of this run")
-    cl.add_argument("--estimate", action="store_true", help="show the likely cost, send nothing")
+    cl.add_argument("--resume", help="redo the missing parts of this run")
+    cl.add_argument("--estimate", action="store_true", help="show the size of the work only")
+    _local_arguments(cl)
     cl.set_defaults(func=cmd_classify)
 
     ev = sub.add_parser("eval", help="measure transcription quality against reviewed text")
@@ -777,14 +810,13 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--limit", type=int, help="score only the first N reference lines")
     ev.set_defaults(func=cmd_eval)
 
-    ed = sub.add_parser(
-        "eval-discourse", help="score a model on the invented discourse fixtures (cloud)"
-    )
+    ed = sub.add_parser("eval-discourse", help="score a model on the invented discourse fixtures")
     ed.add_argument("--fixtures", default="tests/fixtures/discourse")
-    ed.add_argument("--model", default="claude-opus-5-5")
-    ed.add_argument("--effort", default="medium")
+    ed.add_argument("--provider", choices=["local", "anthropic"], default="local")
+    ed.add_argument("--effort", default="medium", help="cloud models only")
     ed.add_argument("--passes", type=int, default=1)
     ed.add_argument("--json", help="also write the scores to this file")
+    _local_arguments(ed)
     ed.set_defaults(func=cmd_eval_discourse)
 
     v = sub.add_parser("verify", help="evidence report for a session (gate test)")

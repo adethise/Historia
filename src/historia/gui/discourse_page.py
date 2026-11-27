@@ -889,7 +889,7 @@ class DiscoursePage(QWidget):
         def finished(_result: int) -> None:
             if dialog.choice is not None:
                 c = dialog.choice
-                extra = ["--model", c.model, "--effort", c.effort]
+                extra = list(c.args)
                 for w in c.pilot:
                     extra += ["--pilot", str(w)]
                 self._start(author, extra)
@@ -909,11 +909,19 @@ class DiscoursePage(QWidget):
             self.services,
             self,
             "Retry missing parts",
-            f"Ask {run['model']} again for the parts of run #{run['number']} that have no "
-            "result? Transcript text of the people who agreed is sent.",
+            f"Run the local model again for the parts of run #{run['number']} that have no "
+            "result? The model saved in Classify… must be the one this run used "
+            f"({run['model']}).",
         ):
             return
-        self._start(author, ["--resume", run["id"], "--model", run["model"]])
+        self._start(author, ["--resume", run["id"], *self.saved_model_args()])
+
+    def saved_model_args(self) -> list[str]:
+        """The local model chosen last in Classify… (ADR 0016)."""
+        prefs = self.services.settings.load()
+        if prefs.llm_model_file:
+            return ["--model-file", prefs.llm_model_file, "--server-exe", prefs.llm_server_exe]
+        return ["--server-url", prefs.llm_server_url] if prefs.llm_server_url else []
 
     def _start(self, author: str, extra: list[str]) -> None:
         review = self.review

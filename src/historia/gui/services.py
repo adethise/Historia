@@ -102,10 +102,12 @@ def ui_ask_folder(services: AppServices, parent: object, title: str) -> str | No
     return QFileDialog.getExistingDirectory(parent, title) or None  # type: ignore[arg-type]
 
 
-def ui_ask_open_file(services: AppServices, parent: object, title: str) -> str | None:
+def ui_ask_open_file(
+    services: AppServices, parent: object, title: str, pattern: str = "Glossary (*.jsonl)"
+) -> str | None:
     if services.ask_open_file is not None:
         return services.ask_open_file(parent, title)
     from PySide6.QtWidgets import QFileDialog
 
-    path, _ = QFileDialog.getOpenFileName(parent, title, "", "Glossary (*.jsonl)")  # type: ignore[arg-type]
+    path, _ = QFileDialog.getOpenFileName(parent, title, "", pattern)  # type: ignore[arg-type]
     return path or None

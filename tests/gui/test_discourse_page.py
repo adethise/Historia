@@ -1,8 +1,7 @@
-"""Discourse tab, offscreen, with a fake model in a real worker process.
+"""Discourse tab, offscreen, with a fake local model server and a real worker process.
 
 Guards: the window showing labels that differ from the journal, corrections lost on
-restart, text sent without a recorded agreement, and a failed run looking like a
-finished one.
+restart, and a failed run looking like a finished one.
 """
 
 from pathlib import Path
@@ -16,11 +15,12 @@ from historia.gui.discourse_page import describe
 from historia.gui.main_window import MainWindow
 from historia.playback.port import FakeOutput
 from historia.review.session import ReviewSession
-from historia.skills import table, text_consent
+from historia.skills import table
 from historia.skills.classify.labels import LabelReview
 from historia.skills.classify.run import RunOptions, classify_session, list_runs
 from historia.skills.classify.schema import LabelSet
 from historia.skills.classify.windows import WindowParams
+from tests.support.fake_local_server import FakeLocalServer
 from tests.support.fake_model import FakeModel, good_answer
 from tests.support.review import assert_evidence_unchanged, evidence_hashes, scripted_session
 
@@ -32,12 +32,13 @@ SCRIPT = [
     ("Bob", "on continue"),
     ("Cat", "oui"),
 ]
-SMALL = RunOptions("fake-model", windows=WindowParams(2, 2, 1, 1), workers=1)
+SMALL = RunOptions("fake-local", windows=WindowParams(2, 2, 1, 1), workers=1)
 NONE = Qt.KeyboardModifier.NoModifier
 
 
 @pytest.fixture
-def world(tmp_path: Path, services):
+def world(tmp_path: Path, services, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))  # the worker's settings
     chronicle, vault = scripted_session(tmp_path, SCRIPT)
     prefs = services.settings.load()
     prefs.reviewer_name = "Ana"
@@ -49,15 +50,15 @@ def world(tmp_path: Path, services):
     return chronicle, vault, out
 
 
-def agree(vault) -> None:
-    everyone = {p["id"]: True for p in vault.read_manifest()["participants"]}
-    text_consent.record(vault, FakeClock(), "anthropic", everyone, "Op")
+def local(model: FakeModel | None = None) -> FakeModel:
+    model = model or FakeModel()
+    model.name, model.off_machine = "local", False
+    return model
 
 
 def classify(chronicle, vault, model=None, options=SMALL) -> str:
-    agree(vault)
     return classify_session(
-        chronicle, vault.id, model or FakeModel(), FakeClock(), options, author="Op"
+        chronicle, vault.id, local(model), FakeClock(), options, author="Op"
     ).run_id
 
 
@@ -199,55 +200,78 @@ def test_a_text_correction_in_the_review_tab_shows_the_label_as_stale(
     w.close()
 
 
-def test_nothing_is_sent_before_agreement_key_and_start(qtbot, services, world, api_keys) -> None:
+def test_the_dialog_checks_the_model_and_saves_roles(qtbot, services, world, tmp_path) -> None:
     chronicle, vault, _ = world
     w = open_window(qtbot, services, chronicle)
     page = w.discourse_page
     assert page.count_label.text() == "Not classified yet"
     dialog = page.open_classify()
-    assert dialog is not None
-    assert not any(b.isChecked() for b in dialog.agree)
-    assert "No Anthropic API key" in dialog.status.text()
-    assert not dialog.save() and "agreed" in dialog.status.text()
-    dialog.agree[0].setChecked(True)
+    assert dialog is not None and dialog.how.currentData() == "start"
     dialog.role[0].setCurrentIndex(dialog.role[0].findData("gm"))
     dialog.characters[1].setText("Seryn, Tech Tina")
-    dialog._changed()
     assert dialog.save()
-    assert not dialog.start_button.isEnabled()  # no key yet
-    api_keys.set("k")
-    assert dialog.save() and dialog.start_button.isEnabled()
-    assert "2 line(s) can be sent, 4 withheld" in dialog.status.text()
-    assert "Nothing was sent" in dialog.status.text()
-    dialog.agree[1].setChecked(True)  # any change needs saving again
+    assert "6 line(s); 1 of 1 part(s)" in dialog.status.text()
+    assert "Nothing is sent" in dialog.status.text()
+    assert "Choose a model file" in dialog.status.text()
     assert not dialog.start_button.isEnabled()
-    dialog.reject()
-    assert len(text_consent.agreed(vault, "anthropic")) == 1
+    model = tmp_path / "models" / "a-model-Q4_K_M.gguf"
+    model.parent.mkdir()
+    model.write_bytes(b"GGUF")
+    (model.parent / "b-model-00002-of-00002.gguf").write_bytes(b"GGUF")
+    (model.parent / "b-model-00001-of-00002.gguf").write_bytes(b"GGUF")
+    exe = tmp_path / "llama-server.exe"
+    exe.write_bytes(b"MZ")
+    services.ask_open_file = lambda parent, title: str(model if "model" in title else exe)
+    dialog.browse_model()
+    dialog.browse_exe()
+    assert [dialog.model_file.itemText(i) for i in range(dialog.model_file.count())] == [
+        str(model),
+        str(model.parent / "b-model-00001-of-00002.gguf"),
+    ]
+    assert dialog.save() and dialog.start_button.isEnabled()
+    dialog.how.setCurrentIndex(1)  # any change needs saving again
+    assert not dialog.start_button.isEnabled()
+    dialog.server_url.setText("http://example.com:8080")
+    assert dialog.save() and not dialog.start_button.isEnabled()
+    assert "only a model server on this computer" in dialog.status.text()
+    dialog.how.setCurrentIndex(0)
+    assert dialog.save()
+    dialog.start()
+    assert dialog.choice.args == ("--model-file", str(model), "--server-exe", str(exe))
+    page.stop_classification()  # the fake files are no model: stop the worker it started
+    qtbot.waitUntil(lambda: not page.busy, timeout=60_000)
     roles = table.load_roles(chronicle)
     assert {r.role for r in roles.values()} == {"gm", "unknown"}
     assert ("Seryn", "Tech Tina") in {r.characters for r in roles.values()}
-    assert list_runs(vault) == []
+    prefs = services.settings.load()
+    assert (prefs.llm_model_file, prefs.llm_server_exe) == (str(model), str(exe))
     again = page.open_classify()  # prefilled
-    assert again.agree[0].isChecked() and again.role[0].currentData() == "gm"
-    assert again.characters[1].text() == "Seryn, Tech Tina"
+    assert again.role[0].currentData() == "gm" and again.model_file.currentText() == str(model)
     again.reject()
     w.close()
 
 
-def test_classify_in_the_worker_then_labels_appear(qtbot, services, world, api_keys) -> None:
+def use_server(services, url: str) -> None:
+    prefs = services.settings.load()
+    prefs.llm_server_url, prefs.llm_model_file = url, ""
+    services.settings.save(prefs)
+
+
+def test_classify_in_the_worker_then_labels_appear(qtbot, services, world) -> None:
     chronicle, vault, _ = world
-    api_keys.set("k")
-    w = open_window(qtbot, services, chronicle)
-    page = w.discourse_page
-    dialog = page.open_classify()
-    for b in dialog.agree:
-        b.setChecked(True)
-    assert dialog.save()
-    evidence = evidence_hashes(vault)
-    dialog.start()
-    assert page.busy and not page.classify_button.isEnabled()
-    qtbot.waitUntil(lambda: not page.busy, timeout=60_000)
-    assert "finished: completed: 6 line(s) in 1/1 window(s)" in page.status.text()
+    with FakeLocalServer() as server:
+        use_server(services, server.url)
+        w = open_window(qtbot, services, chronicle)
+        page = w.discourse_page
+        dialog = page.open_classify()
+        assert dialog.how.currentData() == "running"
+        assert dialog.save() and dialog.start_button.isEnabled()
+        evidence = evidence_hashes(vault)
+        dialog.start()
+        assert page.busy and not page.classify_button.isEnabled()
+        qtbot.waitUntil(lambda: not page.busy, timeout=60_000)
+        assert len(server.requests) == 1
+    assert "finished: completed: 6 line(s) in 1/1 part(s)" in page.status.text()
     assert "1 of 6 lines" in page.count_label.text()
     assert page.classify_button.isEnabled() and not page.progress.isVisible()
     assert_evidence_unchanged(vault, evidence)
@@ -255,9 +279,7 @@ def test_classify_in_the_worker_then_labels_appear(qtbot, services, world, api_k
     w.close()
 
 
-def test_a_failed_run_is_shown_and_can_be_retried(
-    qtbot, services, world, dialogs, monkeypatch
-) -> None:
+def test_a_failed_run_is_shown_and_can_be_retried(qtbot, services, world, dialogs) -> None:
     chronicle, vault, _ = world
 
     def fails_on_the_joke(request, n):
@@ -275,17 +297,19 @@ def test_a_failed_run_is_shown_and_can_be_retried(
     assert len(page._items) == 2
     page.undo()
     assert page.count_label.text() == "Not classified yet"
-    page.retry()
-    qtbot.waitUntil(lambda: not page.busy, timeout=60_000)
+    with FakeLocalServer("fake-local") as server:
+        use_server(services, server.url)
+        page.retry()
+        qtbot.waitUntil(lambda: not page.busy, timeout=60_000)
+        assert len(server.requests) == 1  # only the part that failed
     assert list_runs(vault)[0]["status"] == "completed"
     assert not page.retry_button.isVisible()
     assert "of 6 lines" in page.count_label.text()
 
-    monkeypatch.setenv("FAKE_MODEL_MODE", "auth")
     before = page.labels.run_id
-    page._start("Ana", ["--model", "fake-model"])
+    page._start("Ana", ["--server-url", server.url])  # nothing listens any more
     qtbot.waitUntil(lambda: not page.busy, timeout=60_000)
-    assert "did not finish" in page.status.text() and "key" in page.status.text()
+    assert "did not finish" in page.status.text() and "no model" in page.status.text()
     assert dialogs["notes"] and page.labels.run_id == before
     w.close()
 
@@ -349,18 +373,6 @@ def test_read_only_and_closed_reviews_cannot_be_edited(qtbot, services, world) -
     press(qtbot, page2, Qt.Key.Key_A)
     assert not (vault.root / "corrections" / "labels.jsonl").exists()
     w2.close()
-
-
-def test_api_key_menu(qtbot, services, world, api_keys, dialogs) -> None:
-    chronicle, _, _ = world
-    w = open_window(qtbot, services, chronicle)
-    dialogs["text"] = " secret-key "
-    w.set_api_key()
-    assert api_keys.token == " secret-key "  # stripped by the store itself
-    assert "secret-key" not in w.statusBar().currentMessage()
-    w.forget_api_key()
-    assert api_keys.token is None
-    w.close()
 
 
 def test_pilot_windows_are_spread() -> None:

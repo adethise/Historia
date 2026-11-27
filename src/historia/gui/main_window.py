@@ -10,7 +10,7 @@ from historia.gui.discord_model import DiscordModel
 from historia.gui.discourse_page import DiscoursePage
 from historia.gui.record_page import RecordPage
 from historia.gui.review_page import ReviewPage
-from historia.gui.services import AppServices, ui_ask_secret, ui_confirm, ui_notify
+from historia.gui.services import AppServices, ui_confirm, ui_notify
 from historia.gui.sessions_page import SessionsPage
 from historia.gui.wizard import SetupWizard
 from historia.storage.chronicle import Chronicle
@@ -85,33 +85,6 @@ class MainWindow(QMainWindow):
         forget.triggered.connect(self.forget_token)
         discord_menu.addAction(setup)
         discord_menu.addAction(forget)
-        models_menu = self.menuBar().addMenu("&Models")
-        set_key = QAction("Set Anthropic API key…", self)
-        set_key.triggered.connect(self.set_api_key)
-        forget_key = QAction("Forget stored API key", self)
-        forget_key.triggered.connect(self.forget_api_key)
-        models_menu.addAction(set_key)
-        models_menu.addAction(forget_key)
-
-    def set_api_key(self) -> None:
-        key = ui_ask_secret(
-            self.services,
-            self,
-            "Anthropic API key",
-            "Paste the key. It is stored in Windows Credential Manager, never in a file:",
-        )
-        if key and key.strip():
-            self.services.set_api_key(key)
-            self.statusBar().showMessage("API key saved to Windows Credential Manager.")
-
-    def forget_api_key(self) -> None:
-        if ui_confirm(
-            self.services,
-            self,
-            "Forget API key",
-            "Remove the Anthropic API key from Windows Credential Manager?",
-        ):
-            self.services.clear_api_key()
 
     def open_chronicle(self, chronicle: Chronicle) -> None:
         if self.record_page.active or self.discourse_page.busy:

@@ -113,10 +113,20 @@ class RunProgress:
     total: int
     cost_usd: float | None
     failed: int = 0
+    elapsed_s: float = 0.0
+    started_at: int = 0  # windows already done when this process started
 
     @property
     def fraction(self) -> float:
         return self.done / max(1, self.total)
+
+    @property
+    def eta_s(self) -> float | None:
+        """Seconds left, from this process's own pace (None before the first window)."""
+        done_here = self.done - self.started_at
+        if done_here <= 0:
+            return None
+        return self.elapsed_s / done_here * (self.total - self.done)
 
 
 @dataclass(frozen=True)
@@ -163,9 +173,14 @@ def prepare(
     seats: list[Seat] | None = None,
     terms: list[GlossaryTerm] | None = None,
     glossary_revision: int | None = None,
+    off_machine: bool = True,
 ) -> Prepared:
     """Build the input from the review in effect. ``seats`` and ``terms`` are given when
-    resuming, so that a run keeps the context it started with."""
+    resuming, so that a run keeps the context it started with.
+
+    ``off_machine``: the provider sends text off this computer, so only the lines of
+    people who agreed are used (ADR 0015). A local model processes the transcript on
+    this computer, as transcription does, so every line is used (ADR 0016)."""
     try:
         review = ReviewSession(vault, clock, write=False)
         try:
@@ -176,7 +191,10 @@ def prepare(
                     writer.ensure_base(author)
                 review = ReviewSession(vault, clock, write=False)
             assert review.base is not None
-            agreed = frozenset(text_consent.agreed(vault, provider_name))
+            if off_machine:
+                agreed = frozenset(text_consent.agreed(vault, provider_name))
+            else:
+                agreed = frozenset(p["id"] for p in review.participants())
             lines = source_lines(review, set(agreed))
             manifest, base_id = review.manifest, review.base.id
             revision, stt_run_id = review.revision, review.stt_run_id
@@ -440,6 +458,11 @@ def classify_session(
         lock.release()
 
 
+def off_machine(provider: ModelProvider) -> bool:
+    """Whether the provider sends text off this computer; unknown counts as yes."""
+    return getattr(provider, "off_machine", True) is not False
+
+
 def _mark_abandoned(vault: SessionVault, clock: Clock) -> None:
     """The session lock is held, so a run still ``running`` lost its process."""
     for meta in list_runs(vault):
@@ -458,7 +481,14 @@ def _start(
     glossary: Glossary | None,
 ) -> tuple[_Run, Prepared]:
     prepared = prepare(
-        chronicle, vault, clock, provider.name, options.windows, glossary=glossary, author=author
+        chronicle,
+        vault,
+        clock,
+        provider.name,
+        options.windows,
+        glossary=glossary,
+        author=author,
+        off_machine=off_machine(provider),
     )
     wanted = set(options.pilot) or {w.index for w in prepared.windows}
     unknown = wanted - {w.index for w in prepared.windows}
@@ -495,6 +525,7 @@ def _start(
             "journal_sha256": prepared.journal_sha256,
             "line_count": len(prepared.lines),
             "system_sha256": text_hash(prepared.system),
+            "text_left_the_computer": off_machine(provider),
             "agreed_participant_ids": sorted(prepared.agreed),
             "withheld_line_ids": [x.id for x in prepared.withheld],
             "seats": [
@@ -553,6 +584,10 @@ def _resume(
         raise ClassifyError(f"this run is {meta['status']}; there is nothing to retry")
     if meta["provider"].get("provider") != provider.name:
         raise ClassifyError("this run used another provider; start a new run")
+    if options.model and options.model != meta["model"]:
+        raise ClassifyError(
+            f"this run used the model {meta['model']}; choose it again to complete the run"
+        )
     skill = meta["skill"]
     if (skill["prompt_sha256"], skill["output_schema_sha256"]) != (
         prompt_sha256(),
@@ -573,6 +608,7 @@ def _resume(
         ],
         terms=[GlossaryTerm(t["canonical"], tuple(t["heard_as"])) for t in given["glossary_terms"]],
         glossary_revision=given["glossary_revision"],
+        off_machine=off_machine(provider),
     )
     same = (
         text_hash(prepared.system) == given["system_sha256"]
@@ -638,11 +674,23 @@ def _execute(
         "stop": None,
     }
 
+    started = time.monotonic()
+    already = sum(1 for w in entries.values() if w["status"] in ("done", "failed"))
+
     def report() -> None:
         if progress is not None:
             done = sum(1 for w in entries.values() if w["status"] == "done")
             failed = sum(1 for w in entries.values() if w["status"] == "failed")
-            progress(RunProgress(done + failed, total, state["cost"] if priced else None, failed))
+            progress(
+                RunProgress(
+                    done + failed,
+                    total,
+                    state["cost"] if priced else None,
+                    failed,
+                    time.monotonic() - started,
+                    already,
+                )
+            )
 
     def stop_reason() -> str | None:
         if state["stop"] is not None:

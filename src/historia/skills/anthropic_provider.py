@@ -73,6 +73,7 @@ _ADVICE = {
 
 class AnthropicProvider:
     name = "anthropic"
+    off_machine = True
 
     def __init__(
         self, api_key: str, *, http_client: Any = None, max_retries: int = MAX_RETRIES
