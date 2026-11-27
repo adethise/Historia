@@ -12,6 +12,7 @@ about accuracy on real sessions.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -106,6 +107,7 @@ class Score:
     warnings: int = 0
     usage: Usage = field(default_factory=Usage)
     cost_usd: float | None = None
+    seconds: float = 0.0  # time spent waiting for the model
 
     def rate(self, name: str) -> float:
         right, total = self.agreement.get(name, (0, 0))
@@ -134,6 +136,7 @@ class Score:
             "warnings": self.warnings,
             "usage": self.usage.to_dict(),
             "cost_usd": self.cost_usd,
+            "seconds": round(self.seconds, 1),
         }
 
 
@@ -176,6 +179,7 @@ def run_fixtures(
     score = Score(model)
     labels: dict[str, tuple[LabelSet, ...]] = {}
     for window in plan_windows(source(fixtures)):
+        started = time.monotonic()
         response = provider.complete(
             ModelRequest(
                 system,
@@ -186,6 +190,7 @@ def run_fixtures(
                 max_output_tokens,
             )
         )
+        score.seconds += time.monotonic() - started
         score.usage += response.usage
         try:
             if response.stop_reason != "end":
@@ -213,4 +218,7 @@ def summary_lines(score: Score) -> list[str]:
     out += [f"refused window {x}" for x in score.invalid_windows]
     cost = "unknown" if score.cost_usd is None else f"${score.cost_usd:.3f}"
     out.append(f"cost: {cost}, {score.usage.output_tokens:,} output tokens")
+    if score.seconds:
+        rate = score.usage.output_tokens / score.seconds
+        out.append(f"time: {score.seconds:.0f} s ({rate:.0f} output tokens/s)")
     return out

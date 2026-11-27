@@ -43,6 +43,8 @@ def test_starts_listens_on_loopback_and_stops(tmp_path: Path) -> None:
         assert cmd[cmd.index("--host") + 1] == "127.0.0.1"
         assert cmd[cmd.index("--alias") + 1] == "tiny-model-Q4_K_M"
         assert "--jinja" in cmd and cmd[cmd.index("--ctx-size") + 1] == "32768"
+        assert cmd[cmd.index("--reasoning") + 1] == "off"
+        assert "--no-webui" in cmd and "--no-slots" in cmd  # nothing shows the prompt
         r = LocalProvider(server.url).complete(ModelRequest("s", "u", {}, c.alias))
         assert r.model == c.alias
         pid = server.process.pid

@@ -162,6 +162,10 @@ class LlamaServer:
             "--parallel",
             "1",
             "--jinja",
+            "--reasoning",
+            "off",  # labels come from the answer alone; thinking only costs time here
+            "--no-webui",  # no chat page on this computer's port
+            "--no-slots",  # /slots can show the prompt, i.e. transcript text
             *c.extra_args,
         ]
 
