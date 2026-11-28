@@ -29,6 +29,9 @@ Ollama. All three serve the OpenAI-compatible Chat Completions API with a JSON s
    (`skills/llama_server.py`), on a free loopback port, with the chosen GGUF file. It is
    stopped at the end, and a Windows job object kills it if the worker is killed, so no
    model stays in video memory. A server the user already runs can be used instead.
+   It is started with thinking off (`--reasoning off`), without its chat page
+   (`--no-webui`) and without the slots view (`--no-slots`), which can show the prompt;
+   at the default verbosity its log holds no transcript text (checked with b12818).
 5. **No separate consent for local processing.** Like local transcription (ADR 0005),
    it is covered by the recording consent. The `model_text_consent` gate of ADR 0015
    still applies to any provider that sends text off the computer (`off_machine`).
@@ -36,7 +39,8 @@ Ollama. All three serve the OpenAI-compatible Chat Completions API with a JSON s
    and build, in place of prices; cost is zero.
 7. **The model is chosen by the bounded fixture evaluation** (plan §6), on this machine,
    and recorded in `docs/plans/phase-3.md`. Any GGUF model can be used; the
-   recommendation is not a constraint.
+   recommendation is not a constraint. Result (2026-11-28, plan §12.1): Qwen 3.6 27B Q4_K_M
+   with prompt 1.2.0; about 4 hours for a 4.5-hour session on an RTX 4090.
 
 ## Consequences
 

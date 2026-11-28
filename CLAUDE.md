@@ -102,8 +102,9 @@ local model: llama-server or another local OpenAI-compatible server; no paid API
   --provider anthropic`), `evaluation/discourse.py`, `gui/discourse_page.py`,
   `gui/classify_dialog.py`. Tests: `tests/skills/`; `-m llm` calls a real model.
 - Classification must not use paid API calls (user, 2026-11-27). Local models live in
-  `D:\HistoriaModels` on the development machine. Never send real transcript text off
-  the computer without a recorded `model_text_consent`.
+  `D:\HistoriaModels` on the development machine (llama.cpp b12818; recommended model
+  Qwen 3.6 27B Q4_K_M, prompt 1.2.0, results in plan §12.1). Never send real transcript
+  text off the computer without a recorded `model_text_consent`.
 - The evaluation is bounded on purpose (plan §6): at most two prompt revisions on
   fixtures and one after the real check, then document what still fails. Changing the
   prompt means bumping `SKILL_VERSION`.

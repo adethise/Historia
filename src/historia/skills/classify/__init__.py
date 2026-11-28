@@ -10,4 +10,4 @@ Describes speech; never decides canon and never filters. Modules:
 """
 
 SKILL_ID = "classify-discourse"
-SKILL_VERSION = "1.0.0"
+SKILL_VERSION = "1.2.0"

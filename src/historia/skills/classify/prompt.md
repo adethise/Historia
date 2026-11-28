@@ -50,8 +50,9 @@ Then `lines`: one entry per target line, in order. If a line clearly does two di
 - A joke about doing something is not doing it: the status is `none`, or `hypothetical` if it was really considered.
 - The GM asking what a character does, or explaining what could happen, narrates nothing.
 - When the GM reports an NPC's words, the report is `narrated`; what the NPC says is `claimed`. If one line only voices the NPC, it is `in_character` and `claimed`.
-- Dice results and modifiers are `rules`; add `fiction` when the line also says what the character does.
-- A GM who takes back something just said ("non, oubliez") makes the earlier line `abandoned`.
+- Dice results and modifiers are `rules`; add `fiction` when the line also says what the character does. Announcing a roll ("je fais mon jet de discrétion") is `rules` with status `none`: the roll is not the action, and the GM tells its outcome.
+- A GM who takes back something just said ("non, oubliez") makes the earlier line `abandoned`; the line that takes it back is `decline` with status `none`.
+- `mode` and `fiction` must agree. `narrated` and `declared` go with `narration`, never with `out_of_character` or `in_character`. What a character says aloud (`in_character`) is `claimed` when it states something about the game world, else `none`: a character's order, threat, promise or question is not an event. Judge `mode` line by line: the GM switches often between narrating, voicing characters and talking as themself.
 - If you cannot tell, prefer `unclear` over a guess, and `declared` or `hypothetical` over `narrated`.
 
 # Example

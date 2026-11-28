@@ -331,3 +331,71 @@ Candidates (Q4 GGUF from huggingface.co/unsloth; all fit 24 GB with a 32k contex
 Gemma 4 26B-A4B (mixture of experts), Qwen 3.6 27B (dense), Mistral Small 3.2 24B
 (French), Gemma 4 12B (smaller cards).
 
+
+### 12.1 Results (2026-11-28)
+
+Runtime: llama.cpp b12818 (Windows, CUDA 13.5 build, works with the 13.4 driver), files in
+`D:\HistoriaModels`, each model checked against Hugging Face's SHA-256. Server flags added
+after checking `--help`: `--reasoning off`, `--no-webui`, `--no-slots` (the slots view can
+show the prompt). At the default verbosity the server log held none of the fixture text
+(13 probe words, 0 found, every model). JSON-schema output worked with every model:
+apart from one Mistral answer that skipped a line, every answer passed validation on the
+first attempt.
+
+Fixture gates (13 fixtures, 2 parts; gate: no dangerous error, mode and fiction ≥ 85 %):
+
+| Model (Q4) | Prompt | Dangerous | Mode | Fiction | Refused parts | Output tok/s | VRAM peak* |
+|---|---|---|---|---|---|---|---|
+| Gemma 4 26B-A4B UD-Q4_K_XL | 1.0.0 | 7 | 85 % | 91 % | 0 | 136 | 23.1 GB |
+| Gemma 4 26B-A4B | 1.1.0 | 4 | 85 % | 92 % | 0 | 130 | 21.6 GB |
+| Qwen 3.6 27B Q4_K_M | 1.0.0 | 2 | 97 % | 98 % | 0 | 47 | 21.6 GB |
+| Qwen 3.6 27B | 1.1.0 | 2 | 97 % | 100 % | 0 | 45 | 21.8 GB |
+| **Qwen 3.6 27B** | **1.2.0** | **1** | **100 %** | **98 %** | 0 | 45 | 21.7 GB |
+| Mistral Small 3.2 24B Q4_K_M | 1.2.0 | 4 | 78 % | 91 % | 1 of 2 | 55 | 22.8 GB |
+| Gemma 4 12B Q4_K_M | 1.2.0 | 10 | 85 % | 67 % | 0 | 90 | 11.9 GB |
+
+\* whole card, other programs included (about 3.5 GB; 10.5 GB for the first Gemma run).
+
+Prompt revisions (both allowed on fixtures are used):
+- 1.1.0: announcing a roll is `rules`/`none`; the line that takes something back is
+  `decline`/`none`; `mode` and `fiction` must agree; judge `mode` line by line.
+- 1.2.0: a character's spoken words are `claimed` or `none`, never an event (1.1.0 had let
+  `in_character` go with `narrated`, which made an NPC's threat and a character's order
+  dangerous errors).
+
+What still fails with Qwen 3.6 27B / 1.2.0: one dangerous error, `07-ic-lie:7`, a player
+announcing a bluff roll right after the in-character lie, labelled as a declared action
+(1.1.0 had it right; 1.2.0 brought it back). Also wrong but not dangerous: one sarcasm
+labelled as a joke, one joke labelled `abandoned` instead of `none`, one speculation
+labelled `claimed`. No model passes the gate as written; Qwen misses it by one line on a
+case where a declared bluff is arguable. The other models fail in the same places as Qwen
+did before the revisions: the GM voicing an NPC labelled as narration, a recap or a
+retraction labelled as newly narrated.
+
+Real session (a copy of the 2026-11-21 session in the scratchpad, never the Chronicle;
+roles given by the user), the pilot's three parts (9, 27, 44; 248 target lines), counts only:
+
+| | Gemma 4 26B-A4B (1.0.0, roles) | Qwen 3.6 27B (1.0.0, roles) |
+|---|---|---|
+| Validation failures / retries | 0 / 0 | 0 / 0 |
+| Seconds per part | 90–125 (mean 107) | 233–315 (mean 288) |
+| Output tokens per part | ~14,300 | ~13,000 |
+| Mode | out of character 100 % | out of character 71 %, narration 25 %, in character 4 % |
+| Fiction | none 67 %, hypothetical 11 %, narrated 9 % | none 61 %, narrated 19 %, declared 8 % |
+| Low confidence / garbled | 10 / 2 | 18 / 18 |
+| Labels given to context lines (ignored) | 77 warnings | 75 warnings |
+
+Gemma labels every real line out of character, even the GM lines it calls `narrated`: it
+collapses on long parts, and is not usable. Qwen's labels are coherent: GM lines split
+between narration (53) and talk as themself (52); players' actions are `narration/declared`;
+characters' speech is `in_character/claimed`. The session is about half rules (41–44 %
+`rules` topic, Kingmaker kingdom turns).
+
+Estimate for a full run of that session with Qwen: 52 parts × ~290 s ≈ **4 h 10 min** on
+the RTX 4090 (the GPU is busy all that time). Gemma 26B-A4B would take ~1.5 h but is not
+usable.
+
+Recommendation: **Qwen 3.6 27B (Q4_K_M, 16.8 GB)** with prompt 1.2.0. Cards with less than
+~20 GB of free video memory need a smaller model, and none tested passes: Gemma 4 12B
+fails badly on fiction status. Still to do: the full run, with the user judging its tags
+in the Discourse tab (the one revision allowed after the real check).
