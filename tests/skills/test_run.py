@@ -129,11 +129,10 @@ def test_a_provider_that_enforces_schemas_gets_each_window_s_targets(world) -> N
     for r in model.requests:
         lines = r.schema["properties"]["lines"]
         targets = [int(x.split("|")[0].strip("> ")) for x in r.user.splitlines() if x[:1] == ">"]
-        assert lines["items"]["properties"]["n"]["enum"] == targets
-        assert lines["minItems"] == len(targets)
+        assert [x["properties"]["n"]["const"] for x in lines["prefixItems"]] == targets
     plain = FakeModel()  # does not say: the shared schema
     go(world, plain)
-    assert "enum" not in plain.requests[0].schema["properties"]["lines"]["items"]["properties"]["n"]
+    assert "prefixItems" not in plain.requests[0].schema["properties"]["lines"]
 
 
 def test_one_failed_window_makes_the_run_incomplete_and_resume_redoes_only_it(world) -> None:

@@ -147,9 +147,10 @@ def output_schema(targets: Sequence[int] | None = None) -> dict[str, Any]:
     Every property is required, because providers keep the declared order only for
     required ones, and exchanges must come before the lines that refer to them.
 
-    With ``targets`` (for providers that enforce the schema while generating), ``n`` can
-    only be a target line and there is at least one entry per target: a model can then
-    neither label context lines nor stop early."""
+    With ``targets`` (for providers that enforce the schema while generating), the
+    lines are a fixed sequence: entry i is target line i, once. A model can then neither
+    label context lines, skip or repeat a line, nor stop early; it cannot split a line
+    into parts either (the real session had no split line)."""
 
     def enum(values: tuple[str, ...]) -> dict[str, Any]:
         return {"type": "string", "enum": list(values)}
@@ -169,26 +170,31 @@ def output_schema(targets: Sequence[int] | None = None) -> dict[str, Any]:
         outcome=enum(OUTCOMES),
         doubt=nullable,
     )
-    n: dict[str, Any] = {"type": "integer"}
+    def line(n: dict[str, Any]) -> dict[str, Any]:
+        return obj(
+            n=n,
+            ex={"type": "integer"},
+            topic={"type": "array", "items": enum(TOPICS)},
+            mode=enum(MODES),
+            act=enum(ACTS),
+            sincerity=enum(SINCERITY),
+            fiction=enum(FICTION),
+            garbled={"type": "boolean"},
+            confidence=enum(CONFIDENCE),
+            because={"type": "array", "items": {"type": "integer"}},
+            quote=nullable,
+            note=nullable,
+        )
+
+    lines: dict[str, Any] = {"type": "array", "items": line({"type": "integer"})}
     if targets:
-        n["enum"] = list(targets)
-    line = obj(
-        n=n,
-        ex={"type": "integer"},
-        topic={"type": "array", "items": enum(TOPICS)},
-        mode=enum(MODES),
-        act=enum(ACTS),
-        sincerity=enum(SINCERITY),
-        fiction=enum(FICTION),
-        garbled={"type": "boolean"},
-        confidence=enum(CONFIDENCE),
-        because={"type": "array", "items": {"type": "integer"}},
-        quote=nullable,
-        note=nullable,
-    )
-    lines: dict[str, Any] = {"type": "array", "items": line}
-    if targets:
-        lines["minItems"] = len(targets)
+        count = len(targets)
+        lines = {
+            "type": "array",
+            "prefixItems": [line({"type": "integer", "const": t}) for t in targets],
+            "minItems": count,
+            "maxItems": count,
+        }
     return obj(
         exchanges={"type": "array", "items": exchange},
         lines=lines,

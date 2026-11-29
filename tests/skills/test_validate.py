@@ -131,10 +131,12 @@ def test_a_window_schema_names_its_targets_and_their_count() -> None:
     2026-11-29: 13 of 52 parts lost lines that way)."""
     base, window = S.output_schema(), S.output_schema([26, 27, 28])
     lines = window["properties"]["lines"]
-    assert lines["items"]["properties"]["n"] == {"type": "integer", "enum": [26, 27, 28]}
-    assert lines["minItems"] == 3 and "maxItems" not in lines  # a line may have parts
+    assert [x["properties"]["n"]["const"] for x in lines["prefixItems"]] == [26, 27, 28]
+    assert lines["minItems"] == lines["maxItems"] == 3 and "items" not in lines
+    rest = {k: v for k, v in lines["prefixItems"][0]["properties"].items() if k != "n"}
+    assert rest == {k: v for k, v in base["properties"]["lines"]["items"]["properties"].items()
+                    if k != "n"}
     assert "minItems" not in base["properties"]["lines"]
-    assert "enum" not in base["properties"]["lines"]["items"]["properties"]["n"]
 
 
 def test_every_value_is_explained_in_the_prompt() -> None:
