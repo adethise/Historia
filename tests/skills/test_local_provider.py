@@ -54,6 +54,17 @@ def test_a_complete_answer_and_the_request_sent(monkeypatch) -> None:
     assert body["chat_template_kwargs"] == {"enable_thinking": False}
     assert provider.cost_usd("fake-local", r.usage) == 0.0
     assert provider.off_machine is False
+    assert provider.exact_schema is True and r.raw["request_temperature"] == 0
+
+
+def test_a_retry_is_not_the_same_request() -> None:
+    """At temperature 0 a second identical request returns the identical answer."""
+    from dataclasses import replace
+
+    with FakeLocalServer() as server:
+        r = LocalProvider(server.url).complete(replace(REQUEST, attempt=2))
+        (body,) = server.requests
+    assert body["temperature"] > 0 and r.raw["request_temperature"] == body["temperature"]
 
 
 @pytest.mark.parametrize(("finish", "stop"), [("length", "max_tokens"), ("weird", "weird")])

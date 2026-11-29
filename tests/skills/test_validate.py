@@ -126,6 +126,17 @@ def test_schema_lists_every_value_and_requires_every_field() -> None:
     assert list(schema["properties"]) == ["exchanges", "lines"]  # exchanges first
 
 
+def test_a_window_schema_names_its_targets_and_their_count() -> None:
+    """Guards against a local model labelling context lines or stopping early (real run,
+    2026-11-29: 13 of 52 parts lost lines that way)."""
+    base, window = S.output_schema(), S.output_schema([26, 27, 28])
+    lines = window["properties"]["lines"]
+    assert lines["items"]["properties"]["n"] == {"type": "integer", "enum": [26, 27, 28]}
+    assert lines["minItems"] == 3 and "maxItems" not in lines  # a line may have parts
+    assert "minItems" not in base["properties"]["lines"]
+    assert "enum" not in base["properties"]["lines"]["items"]["properties"]["n"]
+
+
 def test_every_value_is_explained_in_the_prompt() -> None:
     text = prompt_text()
     for values in (S.TOPICS, S.MODES, S.ACTS, S.SINCERITY, S.FICTION, S.OUTCOMES, S.CONFIDENCE):

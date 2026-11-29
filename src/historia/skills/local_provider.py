@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 
 from historia.skills.provider import ModelRequest, ModelResponse, ProviderError, Usage
 
+RETRY_TEMPERATURE = 0.4
 DEFAULT_URL = "http://127.0.0.1:8080"
 LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 TIMEOUT_S = 1800.0  # one window can take minutes on a large model
@@ -48,6 +49,7 @@ def check_local(url: str) -> str:
 class LocalProvider:
     name = "local"
     off_machine = False
+    exact_schema = True  # llama.cpp turns the schema into a grammar
 
     def __init__(
         self,
@@ -130,7 +132,8 @@ class LocalProvider:
                 {"role": "user", "content": request.user},
             ],
             "max_tokens": request.max_output_tokens,
-            "temperature": 0,
+            # temperature 0 repeats an answer exactly, so a retry must differ
+            "temperature": 0 if request.attempt <= 1 else RETRY_TEMPERATURE,
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": "labels", "strict": True, "schema": request.schema},
@@ -149,6 +152,7 @@ class LocalProvider:
         usage = answer.get("usage") or {}
         raw = dict(answer)
         raw["elapsed_s"] = round(time.monotonic() - started, 3)
+        raw["request_temperature"] = body["temperature"]
         return ModelResponse(
             text=text,
             stop_reason=_STOP.get(finish, finish),

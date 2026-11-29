@@ -86,6 +86,12 @@ def test_rendering_numbers_marks_and_gaps() -> None:
     late = [line(0, "un"), line(8, "deux")]
     assert "--- 11 s without speech ---" in render_window(plan_windows(late)[0], seats)
     assert first.target_ids.isdisjoint(second.target_ids)
+    numbers = second.target_numbers()
+    assert numbers == list(range(numbers[0], numbers[-1] + 1))
+    assert text.endswith(
+        f"Label the {len(numbers)} target line(s) marked with >, lines {numbers[0]} to "
+        f"{numbers[-1]}. Do not label the other lines."
+    )
 
 
 def test_prompt_never_contains_identities() -> None:

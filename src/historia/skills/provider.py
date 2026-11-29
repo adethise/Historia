@@ -18,6 +18,7 @@ class ModelRequest:
     model: str
     effort: str = "medium"
     max_output_tokens: int = 32_000
+    attempt: int = 1  # a repeated request; a deterministic provider should vary it
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,10 @@ class ModelProvider(Protocol):
     #: True if text goes off this computer (a cloud API): then the people whose words
     #: are sent must have agreed (ADR 0015). A provider that does not say counts as True.
     off_machine: bool
+    #: True if the provider enforces the whole JSON schema while generating (enums of
+    #: integers, ``minItems``): then each window gets a schema naming its target lines.
+    #: A provider that does not say counts as False.
+    exact_schema: bool
 
     def describe(self) -> dict[str, Any]:
         """Provider, SDK version, endpoint: recorded with every run. No secrets."""

@@ -74,6 +74,7 @@ _ADVICE = {
 class AnthropicProvider:
     name = "anthropic"
     off_machine = True
+    exact_schema = False  # structured outputs accept minItems of 0 or 1 only
 
     def __init__(
         self, api_key: str, *, http_client: Any = None, max_retries: int = MAX_RETRIES

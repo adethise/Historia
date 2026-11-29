@@ -7,12 +7,13 @@ campaign is decided in Phase 4 from these labels and the source lines.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from historia.storage.journal import dumps
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: a window's schema may name its target lines
 
 TOPICS = ("fiction", "rules", "table", "off_topic", "unclear")
 MODES = ("in_character", "out_of_character", "narration", "unclear")
@@ -140,11 +141,15 @@ def check_label_values(d: dict[str, Any]) -> list[str]:
     return problems
 
 
-def output_schema() -> dict[str, Any]:
+def output_schema(targets: Sequence[int] | None = None) -> dict[str, Any]:
     """The JSON schema sent to the provider.
 
     Every property is required, because providers keep the declared order only for
-    required ones, and exchanges must come before the lines that refer to them."""
+    required ones, and exchanges must come before the lines that refer to them.
+
+    With ``targets`` (for providers that enforce the schema while generating), ``n`` can
+    only be a target line and there is at least one entry per target: a model can then
+    neither label context lines nor stop early."""
 
     def enum(values: tuple[str, ...]) -> dict[str, Any]:
         return {"type": "string", "enum": list(values)}
@@ -164,8 +169,11 @@ def output_schema() -> dict[str, Any]:
         outcome=enum(OUTCOMES),
         doubt=nullable,
     )
+    n: dict[str, Any] = {"type": "integer"}
+    if targets:
+        n["enum"] = list(targets)
     line = obj(
-        n={"type": "integer"},
+        n=n,
         ex={"type": "integer"},
         topic={"type": "array", "items": enum(TOPICS)},
         mode=enum(MODES),
@@ -178,11 +186,16 @@ def output_schema() -> dict[str, Any]:
         quote=nullable,
         note=nullable,
     )
+    lines: dict[str, Any] = {"type": "array", "items": line}
+    if targets:
+        lines["minItems"] = len(targets)
     return obj(
         exchanges={"type": "array", "items": exchange},
-        lines={"type": "array", "items": line},
+        lines=lines,
     )
 
 
 def schema_sha256() -> str:
-    return hashlib.sha256(dumps(output_schema()).encode()).hexdigest()
+    """The schema's shape, the per-window form included (two targets as a sample)."""
+    shape = {"version": SCHEMA_VERSION, "base": output_schema(), "window": output_schema([1, 2])}
+    return hashlib.sha256(dumps(shape).encode()).hexdigest()

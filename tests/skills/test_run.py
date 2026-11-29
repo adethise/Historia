@@ -118,6 +118,24 @@ def test_an_invalid_answer_is_retried_once_and_both_are_kept(world) -> None:
     assert json.loads((d / "result.json").read_text())["attempt"] == 2
 
 
+def test_a_provider_that_enforces_schemas_gets_each_window_s_targets(world) -> None:
+    def reply(request, n):
+        return "{}" if n == 1 else good_answer(request)
+
+    model = FakeModel(reply)
+    model.exact_schema = True
+    assert go(world, model).status == "completed"
+    assert sorted(r.attempt for r in model.requests)[-1] == 2  # a retry can be told apart
+    for r in model.requests:
+        lines = r.schema["properties"]["lines"]
+        targets = [int(x.split("|")[0].strip("> ")) for x in r.user.splitlines() if x[:1] == ">"]
+        assert lines["items"]["properties"]["n"]["enum"] == targets
+        assert lines["minItems"] == len(targets)
+    plain = FakeModel()  # does not say: the shared schema
+    go(world, plain)
+    assert "enum" not in plain.requests[0].schema["properties"]["lines"]["items"]["properties"]["n"]
+
+
 def test_one_failed_window_makes_the_run_incomplete_and_resume_redoes_only_it(world) -> None:
     def second_window_fails(request, n):
         first_target = request.user[request.user.index("\n> ") :]

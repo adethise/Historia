@@ -63,6 +63,10 @@ class Window:
         visible = [r for r in self.rows if not r.withheld]
         return dict(enumerate(visible, 1))
 
+    def target_numbers(self) -> list[int]:
+        """The prompt numbers of the target lines, in order."""
+        return [n for n, r in self.numbered().items() if r.id in self.target_ids]
+
     @property
     def targets(self) -> list[SourceLine]:
         return [r for r in self.rows if r.id in self.target_ids]

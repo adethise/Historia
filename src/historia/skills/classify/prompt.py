@@ -100,8 +100,10 @@ def render_window(window: Window, seats: Sequence[Seat], recording_start_ns: int
             f"{mark} {number[r.id]:>3} | {clock(r.start_ns - recording_start_ns)} | "
             f"{tags[r.participant_id]}{overlap} | {text}{unclear}"
         )
-    n = len(window.target_ids)
+    numbers = window.target_numbers()
+    span = f", lines {numbers[0]} to {numbers[-1]}" if numbers else ""
     return (
         "<transcript>\n" + "\n".join(out) + "\n</transcript>\n\n"
-        f"Label the {n} target line(s) marked with >."
+        f"Label the {len(numbers)} target line(s) marked with >{span}. "
+        "Do not label the other lines."
     )

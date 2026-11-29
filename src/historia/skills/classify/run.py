@@ -336,10 +336,11 @@ class _Run:
                     ModelRequest(
                         request.system,
                         prompt,
-                        request.schema,
+                        window_schema(self.provider, window, request.schema),
                         request.model,
                         request.effort,
                         max_tokens,
+                        attempt=n,
                     )
                 )
             except ProviderError as e:
@@ -461,6 +462,15 @@ def classify_session(
 def off_machine(provider: ModelProvider) -> bool:
     """Whether the provider sends text off this computer; unknown counts as yes."""
     return getattr(provider, "off_machine", True) is not False
+
+
+def window_schema(
+    provider: ModelProvider, window: Window, base: dict[str, Any]
+) -> dict[str, Any]:
+    """The schema naming the window's target lines, for a provider that enforces it."""
+    if getattr(provider, "exact_schema", False) is True:
+        return S.output_schema(window.target_numbers())
+    return base
 
 
 def _mark_abandoned(vault: SessionVault, clock: Clock) -> None:

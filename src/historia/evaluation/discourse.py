@@ -20,6 +20,7 @@ from typing import Any
 from historia.core.models import NS_PER_S
 from historia.skills.classify import schema as S
 from historia.skills.classify.prompt import Seat, render_system, render_window
+from historia.skills.classify.run import window_schema
 from historia.skills.classify.schema import LabelSet
 from historia.skills.classify.validate import OutputInvalid, validate
 from historia.skills.classify.windows import SourceLine, plan_windows
@@ -184,7 +185,7 @@ def run_fixtures(
             ModelRequest(
                 system,
                 render_window(window, seats),
-                S.output_schema(),
+                window_schema(provider, window, S.output_schema()),
                 model,
                 effort,
                 max_output_tokens,
