@@ -16,6 +16,9 @@ from historia.review.glossary import open_glossary
 from historia.review.matching import fold
 from historia.review.session import ReviewSession
 from historia.review.suggestions import (
+    CLUSTER,
+    Cluster,
+    Occurrence,
     apply_cluster,
     apply_occurrences,
     dismiss_cluster,
@@ -92,9 +95,9 @@ def test_tech_tina_short_form_is_offered_but_never_inside_the_full_name(world) -
         assert [(r.line(o.line_id).text, o.found, o.preselected) for o in occ] == [
             ("Tech nous attend au hangar", "Tech", False)
         ]
-        batch = apply_occurrences(r, occ, ME)
+        applied = apply_occurrences(r, occ, ME)
         assert r.line(occ[0].line_id).text == "Tech Tina nous attend au hangar"
-        assert batch
+        assert applied.batch_id and not applied.skipped
 
 
 def test_english_and_scifi_terms_are_never_touched(world) -> None:
@@ -115,7 +118,7 @@ def test_bulk_apply_changes_only_ticked_tokens_and_undoes_exactly(world) -> None
         before = _texts(r)
         occ = occurrences(r, g, g.entries[eid])
         chosen = [o for o in occ if o.preselected]
-        batch = apply_occurrences(r, chosen, ME)
+        batch = apply_occurrences(r, chosen, ME).batch_id
         after = _texts(r)
         changed = [(b, a) for b, a in zip(before, after, strict=True) if b != a]
         assert changed == [
@@ -130,15 +133,66 @@ def test_bulk_apply_changes_only_ticked_tokens_and_undoes_exactly(world) -> None
     assert_evidence_unchanged(vault, evidence)
 
 
-def test_stale_occurrence_list_is_refused(world) -> None:
+def test_a_line_edited_since_the_list_is_skipped_and_the_others_corrected(world) -> None:
     _, vault, g = world
     eid = g.add_entry("Seryn", ME, variants=["Sérine"])
     with ReviewSession(vault, FakeClock()) as r:
         occ = [o for o in occurrences(r, g, g.entries[eid]) if o.preselected]
-        r.correct_text(occ[0].line_id, "quelque chose de différent", ME)
-        with pytest.raises(Exception, match="changed since"):
-            apply_occurrences(r, occ, ME)
-        assert r.revision == 1  # nothing else written
+        edited = occ[0].line_id
+        r.correct_text(edited, "quelque chose de différent", ME)
+        applied = apply_occurrences(r, occ, ME)
+        assert applied.skipped == (edited,)
+        assert r.line(edited).text == "quelque chose de différent"  # left as edited
+        others = {o.line_id for o in occ} - {edited}
+        assert others and all("Seryn" in r.line(i).text for i in others)
+
+
+@pytest.mark.parametrize("heard", ["Noc Noc", "knock knock"])
+def test_a_two_part_name_heard_as_two_words_is_one_correction(tmp_path: Path, heard) -> None:
+    """Real session (2026-11-30): "Nok-Nok" heard as "Noc Noc" or "knock knock".
+    Both "Noc" rows were widened to the same two words, the second replacement found
+    the line already changed, and the card was refused as if the reviewer had edited
+    a line. "knock knock" is not widened (it sounds less like the name than one
+    "knock"), so each word used to become "Nok-Nok" ("Nok-Nok Nok-Nok")."""
+    chronicle, vault = scripted_session(
+        tmp_path, [("Alice", f"il y a {heard} mais vous avez pas confiance")]
+    )
+    g, _ = open_glossary(chronicle, FakeClock(), tmp_path / "appdata")
+    a, b = heard.split()
+    with ReviewSession(vault, FakeClock()) as r:
+        line = r.lines()[0]
+        occ = [
+            Occurrence(line.id, 7, 7 + len(a), a, "", None, CLUSTER, False, True),
+            Occurrence(line.id, 8 + len(a), 8 + len(heard) - 1, b, "", None, CLUSTER, False, True),
+        ]
+        assert [line.text[o.start : o.end] for o in occ] == [a, b]
+        card = Cluster(key=f"{CLUSTER}|{a}", occurrences=occ)
+        card.spellings.update([a, b])
+        _, applied = apply_cluster(r, g, card, "Nok-Nok", occ, ME)
+        assert r.line(line.id).text == "il y a Nok-Nok mais vous avez pas confiance"
+        assert applied.batch_id and not applied.skipped
+
+
+def test_a_one_word_name_said_twice_stays_twice(tmp_path: Path) -> None:
+    chronicle, vault = scripted_session(tmp_path, [("Alice", "Wugim Wugim reviens")])
+    g, _ = open_glossary(chronicle, FakeClock(), tmp_path / "appdata")
+    with ReviewSession(vault, FakeClock()) as r:
+        line = r.lines()[0]
+        occ = [
+            Occurrence(line.id, s, s + 5, "Wugim", "Vugim", None, CLUSTER, False, True)
+            for s in (0, 6)
+        ]
+        apply_occurrences(r, occ, ME)
+        assert r.line(line.id).text == "Vugim Vugim reviens"
+
+
+def test_a_read_only_review_is_refused_before_the_glossary_is_touched(world) -> None:
+    _, vault, g = world
+    with ReviewSession(vault, FakeClock(), write=False) as r:
+        family = next(c for c in name_clusters(r, g) if "Wugim" in c.spellings)
+        with pytest.raises(Exception, match="read-only"):
+            apply_cluster(r, g, family, "Vugim", family.occurrences, ME)
+    assert g.find_canonical("Vugim") is None
 
 
 def test_dismissed_suggestion_stays_dismissed_after_restart(world) -> None:
@@ -164,7 +218,7 @@ def test_name_cluster_groups_spellings_and_one_decision_fixes_them(world) -> Non
         assert not word.preselected  # the amino acid is not ticked
         assert not any("Discord" in c.spellings for c in clusters)  # single, rare
 
-        entry_id, batch = apply_cluster(
+        entry_id, applied = apply_cluster(
             r,
             g,
             family,
@@ -172,6 +226,7 @@ def test_name_cluster_groups_spellings_and_one_decision_fixes_them(world) -> Non
             [o for o in family.occurrences if o.preselected],
             ME,
         )
+        batch = applied.batch_id
         assert sorted(
             x.text for x in r.lines() if "gim" in x.text.lower() or "guim" in x.text.lower()
         ) == [

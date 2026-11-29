@@ -150,6 +150,13 @@ class OccurrenceTable(QTableWidget):
         super().keyPressEvent(event)
 
 
+def skipped_message(n: int) -> str:
+    return (
+        f"{n} line(s) were edited since this list was made, so they were left as they "
+        "are; every other ticked row was corrected. Check those lines in the review window."
+    )
+
+
 class OccurrencesDialog(QDialog):
     """Occurrences of one glossary entry (or the whole Suggestions queue)."""
 
@@ -210,13 +217,19 @@ class OccurrencesDialog(QDialog):
         if not author:
             return None
         try:
-            batch = apply_occurrences(self.review, self.table.chosen(), author)
+            applied = apply_occurrences(self.review, self.table.chosen(), author)
         except ReviewError as e:
             self.status.setText(f"Not applied: {e}")
             return None
         self.applied.emit()
+        if applied.skipped:
+            # Keep the dialog open on what is left, so the reviewer sees it.
+            left = set(applied.skipped)
+            self.table.set_occurrences([o for o in self.table.items if o.line_id in left])
+            self.status.setText(skipped_message(len(applied.skipped)))
+            return applied.batch_id
         self.accept()
-        return batch
+        return applied.batch_id
 
     def dismiss_selected(self) -> None:
         row = self.table.currentRow()
@@ -307,12 +320,19 @@ class NamesDialog(QDialog):
             "heard is already right, this just confirms the name."
         )
         self.apply_button.clicked.connect(self.apply)
+        self.refresh_button = QPushButton("Refresh")
+        self.refresh_button.setToolTip(
+            "Rebuild the cards from the transcript as it is now (after edits made in the "
+            "review window)"
+        )
+        self.refresh_button.clicked.connect(self._refresh_clicked)
         close = QPushButton("Close")
         close.clicked.connect(self.reject)
         for b in (
             self.fix_button,
             self.not_name_button,
             self.skip_button,
+            self.refresh_button,
             self.apply_button,
             close,
         ):
@@ -411,6 +431,10 @@ class NamesDialog(QDialog):
         self._show_card(row)
         if keep is not None and rows[row] == keep.key and typed.strip():
             self.canonical.setCurrentText(typed)  # same card: keep the spelling typed
+
+    def _refresh_clicked(self) -> None:
+        self.refresh()
+        self.status.setText("Cards rebuilt from the current transcript.")
 
     def _odd_state(self) -> tuple[set[str], str | None, int, int]:
         """What the reviewer did on the odd-words list: unticked words, the selected
@@ -531,7 +555,7 @@ class NamesDialog(QDialog):
             if misheard_form_is_ambiguous(fitted(self.review, o, canonical).found)
         }
         try:
-            result = apply_cluster(
+            entry_id, applied = apply_cluster(
                 self.review,
                 self.glossary,
                 c,
@@ -545,8 +569,11 @@ class NamesDialog(QDialog):
             return None
         self.refresh()  # before emitting: the page reuses these cards
         self.applied.emit()
-        self.status.setText(f"“{canonical}” is in the glossary; corrections saved.")
-        return result
+        done = f"“{canonical}” is in the glossary; corrections saved."
+        if applied.skipped:
+            done += " " + skipped_message(len(applied.skipped))
+        self.status.setText(done)
+        return entry_id, applied.batch_id
 
     def _fix(self, table: OccurrenceTable) -> None:
         if self.fix_line is None or not table.items:

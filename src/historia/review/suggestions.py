@@ -17,6 +17,7 @@ version, and glossary revision in its ``origin``.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
@@ -207,6 +208,70 @@ def known_variant_suggestions(review: ReviewSession, glossary: Glossary) -> list
     return sorted(out, key=lambda o: (review.line(o.line_id).start_offset_ns, o.start))
 
 
+@dataclass(frozen=True)
+class Applied:
+    """What a bulk correction did."""
+
+    batch_id: str | None  # None if no line changed
+    #: Lines left as they are because their text changed since the list was made
+    #: (the reviewer edited one in the meantime). Refreshing lists them again.
+    skipped: tuple[str, ...] = ()
+
+
+def plan_corrections(
+    review: ReviewSession, chosen: list[Occurrence]
+) -> tuple[dict[str, str], tuple[str, ...]]:
+    """``(line id -> new text, skipped line ids)`` for the chosen occurrences.
+
+    Occurrences that overlap in one line are one place in the transcript: a two-word
+    name ("Noc Noc" for "Nok-Nok") fitted from each of its words gives the same span
+    twice. The longest span is kept, the others dropped. For a name of several parts,
+    ticked words next to each other (only spaces between) are its parts heard one by
+    one ("knock knock"): they are replaced once, as a whole, up to one word per part.
+    A line whose text no longer matches the list is skipped as a whole; the other
+    lines are unaffected.
+    """
+    by_line: dict[str, list[Occurrence]] = {}
+    for o in chosen:
+        if o.proposed and o.found != o.proposed:
+            by_line.setdefault(o.line_id, []).append(o)
+    changes: dict[str, str] = {}
+    skipped: list[str] = []
+    for line_id, occ in by_line.items():
+        kept: list[Occurrence] = []
+        for o in sorted(occ, key=lambda o: (o.start - o.end, o.start)):  # longest first
+            if not any(o.start < k.end and k.start < o.end for k in kept):
+                kept.append(o)
+        text = review.line(line_id).text
+        if any(text[o.start : o.end] != o.found for o in kept):
+            skipped.append(line_id)
+            continue
+        for start, end, proposed in reversed(_name_runs(text, kept)):
+            text = text[:start] + proposed + text[end:]
+        changes[line_id] = text
+    return changes, tuple(skipped)
+
+
+def _name_runs(text: str, kept: list[Occurrence]) -> list[tuple[int, int, str]]:
+    """``(start, end, proposed)`` spans to replace, in order: adjacent occurrences of a
+    name with several parts joined, at most one occurrence per part."""
+    runs: list[tuple[int, int, str, int]] = []  # start, end, proposed, occurrences
+    for o in sorted(kept, key=lambda o: o.start):
+        if runs:
+            start, end, proposed, n = runs[-1]
+            gap = text[end : o.start]
+            if o.proposed == proposed and n < _parts(proposed) and (gap == "" or gap.isspace()):
+                runs[-1] = (start, o.end, proposed, n + 1)
+                continue
+        runs.append((o.start, o.end, o.proposed, 1))
+    return [(start, end, proposed) for start, end, proposed, _ in runs]
+
+
+def _parts(name: str) -> int:
+    """Words in a name, a hyphen counting as a break: "Nok-Nok" and "Tech Tina" are 2."""
+    return len([p for p in re.split(r"[\s\-‐‑]+", name) if p])
+
+
 def apply_occurrences(
     review: ReviewSession,
     chosen: list[Occurrence],
@@ -215,33 +280,24 @@ def apply_occurrences(
     reason: str | None = None,
     origin: dict[str, Any] | None = None,
     batch_id: str | None = None,
-) -> str | None:
+) -> Applied:
     """Replace exactly the chosen token spans, one correction per line, one batch.
 
-    Refuses (writes nothing) if a line changed since the occurrences were listed.
+    A line that changed since the occurrences were listed is left as it is and
+    reported in ``skipped``; the other lines are corrected.
     """
-    by_line: dict[str, list[Occurrence]] = {}
-    for o in chosen:
-        if o.proposed and o.found != o.proposed:
-            by_line.setdefault(o.line_id, []).append(o)
-    changes = {}
-    for line_id, occ in by_line.items():
-        text = review.line(line_id).text
-        for o in sorted(occ, key=lambda o: -o.start):
-            if text[o.start : o.end] != o.found:
-                raise ReviewError("a line changed since the list was made; refresh and retry")
-            text = text[: o.start] + o.proposed + text[o.end :]
-        changes[line_id] = text
+    changes, skipped = plan_corrections(review, chosen)
     if not changes:
-        return None
+        return Applied(None, skipped)
     first = chosen[0]
-    return review.correct_texts(
+    batch = review.correct_texts(
         changes,
         author,
         reason=reason or f"glossary: → {first.proposed}",
         origin=origin or {"type": "bulk", "generator": first.generator},
         batch_id=batch_id,
     )
+    return Applied(batch, skipped)
 
 
 # -- name clusters ------------------------------------------------------------------------
@@ -490,8 +546,8 @@ def apply_cluster(
     author: str,
     *,
     ambiguous: set[str] | None = None,
-) -> tuple[str, str | None]:
-    """One reviewer decision for a cluster card. Returns ``(entry_id, batch_id)``.
+) -> tuple[str, Applied]:
+    """One reviewer decision for a cluster card. Returns ``(entry_id, applied)``.
 
     - The glossary gains (or reuses) the entry, with every spelling the reviewer
       kept as a variant.
@@ -499,7 +555,12 @@ def apply_cluster(
       so they are not offered again in any session.
     - Each ticked occurrence that differs from the canonical spelling becomes part
       of one correction batch.
+
+    A read-only review is refused before the glossary is touched. Every write is
+    idempotent, so a decision that fails halfway can be applied again.
     """
+    if review.read_only:
+        raise ReviewError("this review is open read-only (another window holds it)")
     canonical = " ".join(canonical.split())
     chosen = [fitted(review, o, canonical) for o in chosen]
     batch_id = new_id()
@@ -540,7 +601,7 @@ def apply_cluster(
         )
         for o in chosen
     ]
-    batch = apply_occurrences(
+    applied = apply_occurrences(
         review,
         targets,
         author,
@@ -553,7 +614,7 @@ def apply_cluster(
         },
         batch_id=batch_id,
     )
-    return entry_id, batch
+    return entry_id, applied
 
 
 def dismiss_cluster(
