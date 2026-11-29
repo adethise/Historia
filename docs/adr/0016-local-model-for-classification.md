@@ -23,6 +23,10 @@ Ollama. All three serve the OpenAI-compatible Chat Completions API with a JSON s
 2. **One adapter, any local server** (`skills/local_provider.py`): the OpenAI-compatible
    API, with the output schema in `response_format`, temperature 0, and thinking switched
    off through `chat_template_kwargs`. The validator of ADR 0014 still judges every answer.
+   Because llama.cpp enforces the schema while generating, each part's schema lists its
+   target lines as a fixed sequence (one entry per target, in order): a local model can
+   neither skip, repeat or add lines nor stop early, and cannot split a line into parts.
+   A retry uses a small temperature, since temperature 0 repeats an answer exactly.
 3. **Text cannot leave the computer through it.** Only `localhost`, `127.0.0.1` and
    `::1` are accepted; proxy variables are ignored.
 4. **llama-server is started per run** by the classification worker
@@ -39,8 +43,8 @@ Ollama. All three serve the OpenAI-compatible Chat Completions API with a JSON s
    and build, in place of prices; cost is zero.
 7. **The model is chosen by the bounded fixture evaluation** (plan §6), on this machine,
    and recorded in `docs/plans/phase-3.md`. Any GGUF model can be used; the
-   recommendation is not a constraint. Result (2026-11-28, plan §12.1): Qwen 3.6 27B Q4_K_M
-   with prompt 1.2.0; about 4 hours for a 4.5-hour session on an RTX 4090.
+   recommendation is not a constraint. Result (2026-11-29, plan §12.1–12.2): Qwen 3.6 27B
+   Q4_K_M with skill 1.3.0; about 3 hours for a 4.5-hour session on an RTX 4090.
 
 ## Consequences
 

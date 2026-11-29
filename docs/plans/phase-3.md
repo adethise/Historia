@@ -399,3 +399,36 @@ Recommendation: **Qwen 3.6 27B (Q4_K_M, 16.8 GB)** with prompt 1.2.0. Cards with
 ~20 GB of free video memory need a smaller model, and none tested passes: Gemma 4 12B
 fails badly on fiction status. Still to do: the full run, with the user judging its tags
 in the Discourse tab (the one revision allowed after the real check).
+
+### 12.2 Full real run and the schema fix (2026-11-29)
+
+The full run of the copy with Qwen 3.6 27B (prompt 1.2.0) ended **incomplete**: 39 of 52
+parts, 2,990 lines, 632k tokens. The 13 failed parts lost lines in the same few ways:
+- the model numbered its answer as if the targets started at 1 and stopped at the line
+  equal to the target count (targets 26–95, answer 26–70: exactly 25 missing, 7 parts);
+- it labelled context lines too (750 ignored labels over the run) and skipped targets;
+- twice it stopped after 5 and 18 entries.
+The retry was useless: at temperature 0 the second answer was byte-identical to the first
+(about 35 minutes of GPU time lost).
+
+Fix (skill 1.3.0, schema 2, the one revision allowed after the real check):
+- for a provider that enforces the schema while generating (`exact_schema`, the local
+  one), each part gets a schema whose lines are a fixed sequence (`prefixItems`, `n` a
+  `const`): entry i is target line i, once. Skipping, repeating, labelling context lines
+  and stopping early become impossible. A minimum count alone was tried first: the model
+  then repeated one line and skipped another;
+- such a model cannot split a line into parts any more; the full run had none (2,990
+  lines, 2,990 entries);
+- a retried attempt uses temperature 0.4 instead of repeating the request;
+- the prompt names the target range ("lines 26 to 95") and says not to label the others.
+
+Results with 1.3.0: fixtures, 1 dangerous error (the same bluff roll, `07-ic-lie:7`),
+mode 100 %, fiction 99 %, both parts accepted. The 13 parts that had failed: all accepted
+on the first attempt, 0 warnings, 160–230 s per part (mean 197). A full run of that
+session is now about 52 × 200 s ≈ **2 h 55 min**.
+
+Labels of the 39 + 13 parts, counts only (GM = gbfree, roles from the user): GM lines are
+narration/narrated (483 + 67) or talk as themself (628 + 188); players' actions are
+`narration/declared`; characters' speech `in_character/claimed`. In every run `garbled`
+and low `confidence` have the same count: the model sets them together, so neither says
+more than the other.

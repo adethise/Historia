@@ -325,8 +325,8 @@ during a recording or a transcription.
 2. Download a model as a `.gguf` file. A model must fit in the card's memory with room to
    spare. Recommended for a 24 GB card: **Qwen 3.6 27B**, `Qwen3.6-27B-Q4_K_M.gguf`
    (16.8 GB, from huggingface.co/unsloth/Qwen3.6-27B-GGUF); it needs about 18 GB free
-   while it runs. On an RTX 4090 it takes about 5 minutes per part, about 4 hours for a
-   4.5-hour session. The smaller models tested were not reliable enough
+   while it runs. On an RTX 4090 it takes about 3.5 minutes per part, about 3 hours for
+   a 4.5-hour session. The smaller models tested were not reliable enough
    (`docs/plans/phase-3.md` §12.1).
 
 A model server you already run on this computer (LM Studio, Ollama, llama-server) can be
