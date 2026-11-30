@@ -318,16 +318,24 @@ describe; they never decide what is canon, and nothing is ever hidden because of
 anywhere and nothing is billed. It uses the graphics card for a while, so do not run it
 during a recording or a transcription.
 
-**Once:** get llama.cpp and a model.
-1. Download a release of llama.cpp for Windows from github.com/ggml-org/llama.cpp
-   (for an NVIDIA card: the `bin-win-cuda` zip and the matching `cudart` zip). Unzip
-   both into one folder; it contains `llama-server.exe`.
-2. Download a model as a `.gguf` file. A model must fit in the card's memory with room to
-   spare. Recommended for a 24 GB card: **Qwen 3.6 27B**, `Qwen3.6-27B-Q4_K_M.gguf`
-   (16.8 GB, from huggingface.co/unsloth/Qwen3.6-27B-GGUF); it needs about 18 GB free
-   while it runs. On an RTX 4090 it takes about 3.5 minutes per part, about 3 hours for
-   a 4.5-hour session. The smaller models tested were not reliable enough
-   (`docs/plans/phase-3.md` §12.1).
+**Once:** get llama.cpp and a model. In **Discourse → Classify…**, press **Download…**.
+It lists llama.cpp and the models Historia was tested with, their size, and which are
+already installed. Choose a folder (by default `HistoriaModels` on the drive with the
+most free space), keep the ticked rows, and press **Download**; it asks before starting.
+
+- Files come from huggingface.co and github.com. Nothing about you or your sessions is
+  sent. Each file is checked against its known checksum and refused if it differs.
+- **Stop** keeps what was downloaded; **Download** again resumes where it stopped.
+- It is refused while Historia is connected to a voice channel.
+- Recommended for a 24 GB card: **Qwen 3.6 27B** (16.8 GB). It needs about 18 GB of the
+  card's memory while it runs, and takes about 3.5 minutes per part on an RTX 4090
+  (about 3 hours for a 4.5-hour session). Gemma 4 12B (7.1 GB) fits a 12–16 GB card but
+  makes many more errors (`docs/plans/phase-3.md` §12.1).
+
+When the dialog opens, it fills in `llama-server.exe` and a model it finds in that folder,
+in `%LOCALAPPDATA%\Historia\models`, or in a `HistoriaModels` folder at the top of any
+drive, preferring the recommended model. Any other `.gguf` model can be chosen with
+**Browse…**; the line under the model says whether it is one of the tested ones.
 
 A model server you already run on this computer (LM Studio, Ollama, llama-server) can be
 used instead: choose **Use a model server already running on this computer** and give
@@ -336,7 +344,7 @@ its address.
 **Classifying a session**
 1. Review the names first (section 8): the model reads the corrected transcript.
 2. **Discourse → Classify…** Say who is game master and who plays whom (asked once,
-   remembered for the campaign). Choose `llama-server.exe` and the model file.
+   remembered for the campaign). Check `llama-server.exe` and the model file.
 3. **Save and check** shows the size of the work. **Try three excerpts first** runs a
    short pilot you can preview under **Labels from**; its labels never count.
 4. **Start classification.** It runs in the background and shows the time left. The

@@ -7,6 +7,7 @@ the options to the Discourse tab, which launches the worker.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,11 +28,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from historia.gui.model_download_dialog import ModelDownloadDialog
 from historia.gui.services import AppServices, ui_ask_open_file
 from historia.review.base import BaseError
 from historia.review.glossary import Glossary
 from historia.review.session import ReviewError, ReviewSession
-from historia.skills import table
+from historia.skills import model_catalog, table
 from historia.skills.classify.run import ClassifyError, Prepared, estimate, prepare
 from historia.skills.classify.windows import WindowParams
 from historia.skills.local_provider import LocalProvider, check_local
@@ -69,11 +71,17 @@ def models_near(model_file: str) -> list[str]:
     folder = Path(model_file).parent
     if not folder.is_dir():
         return []
-    return [
-        str(p)
-        for p in sorted(folder.glob("*.gguf"))
-        if "-of-" not in p.stem or p.stem.rsplit("-of-", 1)[0].endswith("00001")
-    ]
+    return [str(p) for p in sorted(folder.glob("*.gguf")) if model_catalog.is_first_part(p)]
+
+
+def model_note(model_file: str) -> str:
+    """What the tests said about a model file, by its name."""
+    if not model_file.strip():
+        return "No model chosen: “Download…” gets llama.cpp and a tested model."
+    m = model_catalog.by_file(model_file)
+    if m is None:
+        return "Not one of the tested models (any GGUF model can be used)."
+    return f"Tested: {m.note}"
 
 
 class ClassifyDialog(QDialog):
@@ -85,9 +93,11 @@ class ClassifyDialog(QDialog):
         author: str,
         glossary: Glossary | None = None,
         parent: QWidget | None = None,
+        recording_active: Callable[[], bool] = lambda: False,
     ):
         super().__init__(parent)
         self.services = services
+        self.recording_active = recording_active
         self.chronicle = chronicle
         self.review = review
         self.author = author
@@ -145,7 +155,7 @@ class ClassifyDialog(QDialog):
         self.model_file.setEditable(True)
         self.model_file.addItems(models_near(prefs.llm_model_file))
         self.model_file.setCurrentText(prefs.llm_model_file)
-        self.model_file.currentTextChanged.connect(self._changed)
+        self.model_file.currentTextChanged.connect(self._model_changed)
         grid.addWidget(self.model_file, 1, 1)
         browse_model = QPushButton("Browse…")
         browse_model.clicked.connect(self.browse_model)
@@ -161,7 +171,20 @@ class ClassifyDialog(QDialog):
         self.server_url = QLineEdit(prefs.llm_server_url or "http://127.0.0.1:8080")
         self.server_url.textEdited.connect(self._changed)
         grid.addWidget(self.server_url, 3, 1, 1, 2)
-        self._start_widgets = (self.model_file, browse_model, self.server_exe, browse_exe)
+        self.model_note = QLabel("")
+        self.model_note.setWordWrap(True)
+        grid.addWidget(self.model_note, 4, 1)
+        self.download_button = QPushButton("Download…")
+        self.download_button.setToolTip("Get llama.cpp and the models Historia was tested with")
+        self.download_button.clicked.connect(self.open_download)
+        grid.addWidget(self.download_button, 4, 2)
+        self._start_widgets = (
+            self.model_file,
+            browse_model,
+            self.server_exe,
+            browse_exe,
+            self.download_button,
+        )
         v.addLayout(grid)
 
         row = QHBoxLayout()
@@ -186,6 +209,7 @@ class ClassifyDialog(QDialog):
         for b in (self.save_button, self.start_button, cancel):
             row.addWidget(b)
         v.addLayout(row)
+        self.find_installed()
         self._how_changed()
 
     # -- input ----------------------------------------------------------------------------
@@ -200,6 +224,41 @@ class ClassifyDialog(QDialog):
     def _changed(self, *_args: object) -> None:
         self.prepared = None
         self.start_button.setEnabled(False)
+
+    def _model_changed(self, *_args: object) -> None:
+        self.model_note.setText(model_note(self.model_file.currentText()))
+        self._changed()
+
+    def model_roots(self) -> list[Path]:
+        prefs = self.services.settings.load()
+        roots = list(self.services.model_roots())
+        if prefs.llm_models_root:
+            roots.insert(0, Path(prefs.llm_models_root))
+        return roots
+
+    def find_installed(self) -> model_catalog.Installed:
+        """List installed models; fill in the model and the server if still empty (or
+        gone), preferring the recommended model."""
+        found = model_catalog.find_installed(self.model_roots())
+        current = self.model_file.currentText().strip()  # adding items may change it
+        for p in found.models:
+            if self.model_file.findText(str(p)) < 0:
+                self.model_file.addItem(str(p))
+        self.model_file.setCurrentText(current)
+        best = found.best_model()
+        if best is not None and (not current or not Path(current).is_file()):
+            self.model_file.setCurrentText(str(best))
+        exe = self.server_exe.text().strip()
+        if found.server_exe is not None and (not exe or not Path(exe).is_file()):
+            self.server_exe.setText(str(found.server_exe))
+        self._model_changed()
+        return found
+
+    def open_download(self) -> ModelDownloadDialog:
+        dialog = ModelDownloadDialog(self.services, self.recording_active, self)
+        dialog.installed.connect(lambda _root: self.find_installed())
+        dialog.open()
+        return dialog
 
     def browse_model(self) -> None:
         path = ui_ask_open_file(self.services, self, "Choose a model file", "Models (*.gguf)")

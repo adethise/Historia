@@ -261,6 +261,7 @@ dependencies = [
     { name = "numpy" },
     { name = "pyside6-essentials" },
     { name = "sounddevice" },
+    { name = "truststore" },
     { name = "wordfreq" },
 ]
 
@@ -290,6 +291,7 @@ requires-dist = [
     { name = "nvidia-cudnn-cu12", marker = "sys_platform == 'win32' and extra == 'cuda'", specifier = ">=9,<10" },
     { name = "pyside6-essentials", specifier = ">=6.12.0" },
     { name = "sounddevice", specifier = ">=0.5" },
+    { name = "truststore", specifier = ">=0.10" },
     { name = "wordfreq", specifier = ">=3.1" },
 ]
 provides-extras = ["cuda"]

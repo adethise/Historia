@@ -18,6 +18,8 @@ from historia.secrets_store import (
     set_token,
 )
 from historia.settings import SettingsStore
+from historia.skills.downloads import OpenUrl, open_url
+from historia.skills.model_catalog import default_download_root, default_roots
 
 
 def default_transcribe_command() -> list[str]:
@@ -48,6 +50,11 @@ class AppServices:
     audio_output: Callable[[], object] = default_audio_output
     #: Where the per-user glossary mirror lives (None: %APPDATA%\Historia\glossaries).
     glossary_mirror_root: Path | None = None
+    #: Local models (ADR 0016): folders searched for installed ones, the folder offered
+    #: for downloads, and how files are fetched.
+    model_roots: Callable[[], list[Path]] = default_roots
+    download_root: Callable[[], Path] = default_download_root
+    open_url: OpenUrl = open_url
     #: Modal dialogs go through these so tests can answer them.
     confirm: Callable[[object, str, str], bool] | None = None
     notify: Callable[[object, str, str], None] | None = None

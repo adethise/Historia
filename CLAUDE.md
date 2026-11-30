@@ -103,7 +103,11 @@ local model: llama-server or another local OpenAI-compatible server; no paid API
   `gui/classify_dialog.py`. Tests: `tests/skills/`; `-m llm` calls a real model.
 - Classification must not use paid API calls (user, 2026-11-27). Local models live in
   `D:\HistoriaModels` on the development machine (llama.cpp b12818; recommended model
-  Qwen 3.6 27B Q4_K_M, skill 1.3.0, results in plan §12.1–12.2). Never send real transcript
+  Qwen 3.6 27B Q4_K_M, skill 1.3.0, results in plan §12.1–12.2). The Classify dialog
+  finds installed models and downloads the tested ones (`skills/model_catalog.py`,
+  `skills/downloads.py`, `gui/model_download_dialog.py`; ADR 0016 amendment): pinned
+  revisions and SHA-256, HTTPS to Hugging Face and GitHub only, never while connected
+  to voice. Changing a catalog entry means re-checking its size and checksum. Never send real transcript
   text off the computer without a recorded `model_text_consent`.
 - The evaluation is bounded on purpose (plan §6): at most two prompt revisions on
   fixtures and one after the real check, then document what still fails. Changing the

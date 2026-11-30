@@ -116,6 +116,8 @@ class DiscoursePage(QWidget):
         self._partial, self._error = "", ""
         self._filling = False
         self._dialog: ClassifyDialog | None = None
+        #: Set by the main window: True while connected to a voice channel.
+        self.recording_active: Callable[[], bool] = lambda: False
         self._items: dict[str, QTreeWidgetItem] = {}  # line id -> its row
         self._current: dict[str, LineLabel] = {}
 
@@ -882,7 +884,13 @@ class DiscoursePage(QWidget):
         if self.chronicle is None or review is None or author is None or self.busy:
             return None
         dialog = ClassifyDialog(
-            self.services, self.chronicle, review, author, self.review_page.glossary, self
+            self.services,
+            self.chronicle,
+            review,
+            author,
+            self.review_page.glossary,
+            self,
+            recording_active=self.recording_active,
         )
         self._dialog = dialog
 

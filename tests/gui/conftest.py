@@ -43,6 +43,10 @@ def dialogs() -> dict:
     return {"confirm": True, "notes": [], "text": None, "folder": None, "prompts": []}
 
 
+def _no_network(url: str, offset: int):
+    raise AssertionError(f"a test tried to download {url}")
+
+
 @pytest.fixture
 def services(tmp_path: Path, tokens: TokenBox, api_keys: TokenBox, dialogs: dict) -> AppServices:
     def factory() -> DiscordService:
@@ -75,4 +79,7 @@ def services(tmp_path: Path, tokens: TokenBox, api_keys: TokenBox, dialogs: dict
         ask_folder=lambda parent, title: dialogs["folder"],
         ask_open_file=lambda parent, title: dialogs.get("file"),
         glossary_mirror_root=tmp_path / "appdata" / "glossaries",  # never the real APPDATA
+        model_roots=lambda: [],  # never the real drives
+        download_root=lambda: tmp_path / "HistoriaModels",
+        open_url=_no_network,
     )

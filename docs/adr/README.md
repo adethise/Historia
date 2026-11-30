@@ -22,7 +22,7 @@ An accepted ADR is not rewritten; a later ADR supersedes it and both are marked.
 | 0013 | [Transcription is never hinted with names](0013-transcription-is-not-hinted.md) | Accepted |
 | 0014 | [Discourse classification: one joint call per window, five dimensions](0014-discourse-classification.md) | Accepted |
 | 0015 | [Model provider, consent for cloud text, and the label overlay](0015-model-provider-and-label-overlay.md) | Accepted (amended by 0016) |
-| 0016 | [Classification runs on a local model](0016-local-model-for-classification.md) | Accepted |
+| 0016 | [Classification runs on a local model](0016-local-model-for-classification.md) | Accepted (amended 2026-11-30: model downloads) |
 
 ## Decisions Phase 1 must record
 

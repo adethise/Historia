@@ -33,6 +33,7 @@ class MainWindow(QMainWindow):
         self.sessions_page = SessionsPage(self.services)
         self.review_page = ReviewPage(self.services)
         self.discourse_page = DiscoursePage(self.services, self.review_page)
+        self.discourse_page.recording_active = lambda: self.record_page.active
         self.tabs.addTab(self.record_page, "Record")
         self.tabs.addTab(self.sessions_page, "Sessions")
         self.tabs.addTab(self.review_page, "Review")

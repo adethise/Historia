@@ -39,6 +39,8 @@ class Settings:
     llm_model_file: str = ""
     llm_server_url: str = ""
     llm_context: int = 32768
+    #: Where the tested models and llama.cpp are downloaded to (empty: not chosen yet).
+    llm_models_root: str = ""
 
     def remember_chronicle(self, path: Path) -> None:
         p = str(path)

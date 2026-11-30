@@ -46,6 +46,37 @@ Ollama. All three serve the OpenAI-compatible Chat Completions API with a JSON s
    recommendation is not a constraint. Result (2026-11-29, plan §12.1–12.2): Qwen 3.6 27B
    Q4_K_M with skill 1.3.0; about 3 hours for a 4.5-hour session on an RTX 4090.
 
+## Amendment (2026-11-30): finding and downloading the tested models
+
+The user asked for the Classify dialog to offer the tested models and llama.cpp instead
+of leaving the operator to find them.
+
+8. **Discovery.** When the dialog opens it looks, without going deeper, in the folder
+   chosen for downloads, `%LOCALAPPDATA%\Historia\models`, and a `HistoriaModels` folder
+   at the top of any drive: `.gguf` files there or in `models\`, and `llama-server.exe`
+   there or in `llama.cpp\<release>\` (newest release first). Empty or missing fields
+   are filled in, preferring the recommended model.
+9. **A pinned catalog** (`skills/model_catalog.py`): the llama.cpp release (its CUDA build
+   and runtime archives) and the four models of §12.1, each with a fixed Hugging Face
+   revision or release tag, its exact size and SHA-256 (checked against the files used in
+   the evaluation). Any GGUF model can still be chosen; the catalog only makes the tested
+   ones easy to get.
+10. **Downloads are the only network access outside Discord**, and only on request:
+    - HTTPS only, to `huggingface.co`, `hf.co`, `github.com`, `githubusercontent.com` and
+      their subdomains, redirects included. Certificates are checked by Windows
+      (`truststore`), as Python's own check failed on one of GitHub's CDN chains.
+    - A plain GET of a public file: no account, no token, nothing about the user or
+      their sessions.
+    - Written to `<file>.part`, resumed with a byte range after a stop or a failure, and
+      renamed into place only with the exact size and SHA-256; otherwise deleted. A
+      `<file>.sha256` beside it makes later checks instant. A different file already at
+      that name is never overwritten.
+    - Archives are unzipped into a staging folder, refusing entries that would land
+      outside it, then renamed to `llama.cpp\<release>`.
+    - The dialog asks first (files, total size, sites, folder) and refuses while the
+      app is connected to a voice channel, so a large download never competes with
+      voice reception. Recording still never depends on it.
+
 ## Consequences
 
 - No money, no network, and no agreement to collect; but runs take time, and the
@@ -54,5 +85,7 @@ Ollama. All three serve the OpenAI-compatible Chat Completions API with a JSON s
   check sample matter more.
 - Prompt caching across windows depends on the server (llama.cpp reuses the shared
   system prompt with `cache_prompt`).
+- The catalog ages: a newer llama.cpp or model needs a new entry, checked by hand
+  (size and SHA-256), and an evaluation before it becomes the recommendation.
 - To revisit: if no local model passes the fixture gates, or if a cloud provider is
   wanted again (it needs the consent of ADR 0015).
